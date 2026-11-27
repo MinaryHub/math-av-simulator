@@ -10,20 +10,37 @@ export type FormulaMode =
   | 'klein'
   | 'lissajous'
   | 'superformula'
-  | 'pendulum';
+  | 'pendulum'
+  | 'orbital'
+  | 'turing'
+  | 'threebody'
+  | 'blackhole'
+  | 'custom';
 
 export type MusicalScale = 'lydian' | 'pentatonic';
+export type SynthTimbre = 'piano' | 'harp' | 'pad';
+export type ColorTheme = 'cyber' | 'solar' | 'aurora' | 'arctic';
 export type FourierPreset = 'heart' | 'star' | 'infinity' | 'square';
 export type FractalType = 'julia' | 'mandelbrot';
+export type ThreeBodyPreset = 'figure8' | 'butterfly' | 'lagrange' | 'chaos';
 
 export interface ZeroEvent {
   idx: number;
   t: number;
 }
 
+export interface MicEnergy {
+  bass: number;
+  mid: number;
+  treble: number;
+  overall: number;
+}
+
 export interface SimulatorParams {
   speed: number;
   paused: boolean;
+  theme: ColorTheme;
+  bloomStrength: number;
   // 1. Riemann Zeta
   zetaT: number;
   zetaDepth3D: number;
@@ -65,7 +82,7 @@ export interface SimulatorParams {
   chladniWave3D: number;
   chladniAutoCycle: boolean;
   // 9. Klein Bottle / Möbius Topology
-  kleinMorph: number; // 0 = Torus, 1 = Figure-8 Klein Bottle
+  kleinMorph: number;
   kleinRadius: number;
   kleinAutoOrbit: boolean;
   // 10. 3D Lissajous Knots
@@ -84,6 +101,31 @@ export interface SimulatorParams {
   pendGravity: number;
   pendMassRatio: number;
   pendSwarmCount: number;
+  // 13. Quantum Hydrogen Orbitals
+  orbN: number;
+  orbL: number;
+  orbM: number;
+  orbAutoOrbit: boolean;
+  // 14. Gray-Scott Turing Reaction-Diffusion
+  turingFeed: number;
+  turingKill: number;
+  turingBrush: number;
+  // 15. Three-Body Problem
+  tbPreset: ThreeBodyPreset;
+  tbMass3: number;
+  tbAutoOrbit: boolean;
+  // 16. Black Hole Gravitational Lensing
+  bhMass: number;
+  bhDiskGlow: number;
+  bhTilt: number;
+  bhAutoOrbit: boolean;
+  // 17. Custom Parametric Formula Sandbox
+  customX: string;
+  customY: string;
+  customZ: string;
+  customA: number;
+  customB: number;
+  customAutoOrbit: boolean;
 }
 
 export interface TelemetrySnapshot {

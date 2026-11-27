@@ -1,16 +1,26 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Eye } from 'lucide-react';
 import { GenerativeAudioEngine } from './audio/GenerativeAudioEngine';
 import { ControlPanel } from './components/ControlPanel';
 import { FormulaCard } from './components/FormulaCard';
 import { TopNav } from './components/TopNav';
-import type { Language } from './i18n/translations';
-import { GOLDEN_ANGLE_DEG } from './math/formulas';
+import { UI_I18N, type Language } from './i18n/translations';
+import { CUSTOM_FORMULA_PRESETS } from './math/expressionParser';
+import { ALL_MODES, GOLDEN_ANGLE_DEG } from './math/formulas';
 import { MathScene } from './three/MathScene';
-import type { FormulaMode, MusicalScale, SimulatorParams, TelemetrySnapshot } from './types';
+import type {
+  FormulaMode,
+  MusicalScale,
+  SimulatorParams,
+  SynthTimbre,
+  TelemetrySnapshot,
+} from './types';
+import { buildShareUrl, parseUrlState } from './utils/urlState';
 
 const LANG_STORAGE_KEY = 'math-cosmos-lang';
 
-function getInitialLanguage(): Language {
+function getInitialLanguage(urlLang?: Language): Language {
+  if (urlLang) return urlLang;
   try {
     const saved = window.localStorage.getItem(LANG_STORAGE_KEY);
     if (saved === 'ko' || saved === 'en') return saved;
@@ -23,6 +33,8 @@ function getInitialLanguage(): Language {
 const DEFAULT_PARAMS: SimulatorParams = {
   speed: 1.0,
   paused: false,
+  theme: 'cyber',
+  bloomStrength: 0.35,
   // 1. Riemann Zeta
   zetaT: 11.8,
   zetaDepth3D: 0.35,
@@ -83,6 +95,31 @@ const DEFAULT_PARAMS: SimulatorParams = {
   pendGravity: 9.8,
   pendMassRatio: 1.0,
   pendSwarmCount: 48,
+  // 13. Quantum Hydrogen Orbitals
+  orbN: 3,
+  orbL: 2,
+  orbM: 0,
+  orbAutoOrbit: true,
+  // 14. Gray-Scott Turing Patterns
+  turingFeed: 0.0545,
+  turingKill: 0.062,
+  turingBrush: 0.035,
+  // 15. Three-Body Problem
+  tbPreset: 'figure8',
+  tbMass3: 1.0,
+  tbAutoOrbit: true,
+  // 16. Black Hole Lensing
+  bhMass: 1.05,
+  bhDiskGlow: 1.25,
+  bhTilt: 0.22,
+  bhAutoOrbit: true,
+  // 17. Custom Parametric Formula Sandbox
+  customX: CUSTOM_FORMULA_PRESETS[0].x,
+  customY: CUSTOM_FORMULA_PRESETS[0].y,
+  customZ: CUSTOM_FORMULA_PRESETS[0].z,
+  customA: CUSTOM_FORMULA_PRESETS[0].a,
+  customB: CUSTOM_FORMULA_PRESETS[0].b,
+  customAutoOrbit: true,
 };
 
 const KEY_TO_MODE: Record<string, FormulaMode> = {
@@ -98,21 +135,48 @@ const KEY_TO_MODE: Record<string, FormulaMode> = {
   '0': 'lissajous',
   '-': 'superformula',
   '=': 'pendulum',
+  q: 'orbital',
+  w: 'turing',
+  e: 'threebody',
+  b: 'blackhole',
+  c: 'custom',
 };
 
 export function App() {
+  const initialBoot = useMemo(() => {
+    const parsed = parseUrlState();
+    const mergedParams: SimulatorParams = {
+      ...DEFAULT_PARAMS,
+      ...parsed.paramsPatch,
+    };
+    return {
+      mode: (parsed.mode ?? 'zeta') as FormulaMode,
+      lang: getInitialLanguage(parsed.lang),
+      params: mergedParams,
+    };
+  }, []);
+
   const glContainerRef = useRef<HTMLDivElement | null>(null);
   const hudCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const sceneRef = useRef<MathScene | null>(null);
   const audioRef = useRef<GenerativeAudioEngine | null>(null);
 
-  const [lang, setLang] = useState<Language>(getInitialLanguage);
-  const [mode, setMode] = useState<FormulaMode>('zeta');
-  const [params, setParams] = useState<SimulatorParams>(DEFAULT_PARAMS);
+  const [lang, setLang] = useState<Language>(initialBoot.lang);
+  const [mode, setMode] = useState<FormulaMode>(initialBoot.mode);
+  const [params, setParams] = useState<SimulatorParams>(initialBoot.params);
   const [soundOn, setSoundOn] = useState(false);
+  const [micOn, setMicOn] = useState(false);
+  const [micError, setMicError] = useState<string | null>(null);
   const [volume, setVolume] = useState(0.65);
   const [scale, setScale] = useState<MusicalScale>('lydian');
+  const [timbre, setTimbre] = useState<SynthTimbre>('piano');
   const [mobilePanelOpen, setMobilePanelOpen] = useState(false);
+
+  // Creator & Cinema Exhibition state
+  const [isRecording, setIsRecording] = useState(false);
+  const [shareCopied, setShareCopied] = useState(false);
+  const [autoTour, setAutoTour] = useState(false);
+  const [cinemaMode, setCinemaMode] = useState(false);
 
   const [telemetry, setTelemetry] = useState<TelemetrySnapshot>({
     fps: 60,
@@ -132,10 +196,13 @@ export function App() {
     const audio = new GenerativeAudioEngine();
     audioRef.current = audio;
 
-    const mathScene = new MathScene(container, hudCanvas, audio, DEFAULT_PARAMS, (snap) => {
+    const mathScene = new MathScene(container, hudCanvas, audio, initialBoot.params, (snap) => {
       setTelemetry(snap);
     });
-    mathScene.setLanguage(getInitialLanguage());
+    mathScene.setLanguage(initialBoot.lang);
+    if (initialBoot.mode !== 'zeta') {
+      mathScene.setMode(initialBoot.mode);
+    }
     sceneRef.current = mathScene;
 
     return () => {
@@ -144,7 +211,7 @@ export function App() {
       sceneRef.current = null;
       audioRef.current = null;
     };
-  }, []);
+  }, [initialBoot]);
 
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -155,6 +222,20 @@ export function App() {
       // Ignore storage write errors
     }
   }, [lang]);
+
+  // Auto-Tour cycles through all 17 mathematical worlds every 14s
+  useEffect(() => {
+    if (!autoTour) return;
+    const timer = window.setInterval(() => {
+      setMode((prev) => {
+        const idx = ALL_MODES.indexOf(prev);
+        const next = ALL_MODES[(idx + 1) % ALL_MODES.length];
+        sceneRef.current?.setMode(next);
+        return next;
+      });
+    }, 14000);
+    return () => window.clearInterval(timer);
+  }, [autoTour]);
 
   const handleToggleLanguage = useCallback(() => {
     setLang((prev) => (prev === 'en' ? 'ko' : 'en'));
@@ -179,6 +260,14 @@ export function App() {
     setSoundOn(active);
   }, []);
 
+  const handleToggleMic = useCallback(async () => {
+    if (!audioRef.current) return;
+    setMicError(null);
+    const res = await audioRef.current.toggleMic();
+    setMicOn(res.active);
+    if (res.error) setMicError(res.error);
+  }, []);
+
   const handleChangeVolume = useCallback((v: number) => {
     setVolume(v);
     audioRef.current?.setVolume(v);
@@ -189,48 +278,64 @@ export function App() {
     audioRef.current?.setScale(s);
   }, []);
 
-  const handleResetCamera = useCallback(() => {
-    sceneRef.current?.resetCamera();
+  const handleChangeTimbre = useCallback((t: SynthTimbre) => {
+    setTimbre(t);
+    audioRef.current?.setTimbre(t);
   }, []);
 
-  const handleJumpNextZero = useCallback(() => {
-    sceneRef.current?.jumpToNextZero();
+  const handleSnapshot = useCallback(() => {
+    sceneRef.current?.captureSnapshot();
   }, []);
 
-  const handleResetZeta = useCallback((t: number) => {
-    sceneRef.current?.resetZeta(t);
-  }, []);
+  const handleToggleRecord = useCallback(() => {
+    if (!sceneRef.current) return;
+    if (isRecording) {
+      sceneRef.current.stopRecording();
+      setIsRecording(false);
+    } else {
+      const ok = sceneRef.current.startRecording();
+      setIsRecording(ok);
+    }
+  }, [isRecording]);
 
-  const handleReplayEuler = useCallback(() => {
-    sceneRef.current?.replayEuler();
-  }, []);
+  const handleShareLink = useCallback(async () => {
+    const url = buildShareUrl(mode, lang, params);
+    try {
+      window.history.replaceState(null, '', url);
+      await navigator.clipboard.writeText(url);
+    } catch {
+      // Clipboard fallback silently handled via URL bar update
+    }
+    setShareCopied(true);
+    window.setTimeout(() => setShareCopied(false), 2000);
+  }, [lang, mode, params]);
+
+  const handleResetCamera = useCallback(() => sceneRef.current?.resetCamera(), []);
+  const handleJumpNextZero = useCallback(() => sceneRef.current?.jumpToNextZero(), []);
+  const handleResetZeta = useCallback((t: number) => sceneRef.current?.resetZeta(t), []);
+  const handleReplayEuler = useCallback(() => sceneRef.current?.replayEuler(), []);
+  const handleClearFourierTrail = useCallback(() => sceneRef.current?.clearFourierTrail(), []);
+  const handleBurstChladni = useCallback(() => sceneRef.current?.burstChladniParticles(0.65), []);
+  const handleDropPendulumSwarm = useCallback(() => sceneRef.current?.dropPendulumSwarm(), []);
+  const handleResampleOrbital = useCallback(() => sceneRef.current?.resampleOrbital(), []);
+  const handleReseedTuring = useCallback(() => sceneRef.current?.reseedTuring(), []);
+  const handleResetThreeBody = useCallback(() => sceneRef.current?.resetThreeBody(), []);
 
   const handleResetLorenzDefaults = useCallback(() => {
     handleUpdateParams({ sigma: 10.0, rho: 28.0, beta: 8 / 3 });
     sceneRef.current?.reseedLorenz();
   }, [handleUpdateParams]);
 
-  const handleClearFourierTrail = useCallback(() => {
-    sceneRef.current?.clearFourierTrail();
-  }, []);
-
-  const handleBurstChladni = useCallback(() => {
-    sceneRef.current?.burstChladniParticles(0.65);
-  }, []);
-
-  const handleDropPendulumSwarm = useCallback(() => {
-    sceneRef.current?.dropPendulumSwarm();
-  }, []);
-
   const handleWaveCanvasReady = useCallback((canvas: HTMLCanvasElement | null) => {
     sceneRef.current?.setWaveCanvas(canvas);
   }, []);
 
-  // Keyboard shortcuts: 1-9, 0, -, = switch formulas, Space pause, R reset camera, M sound, L language
+  // Global keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'SELECT')) return;
+      const lower = e.key.toLowerCase();
       if (e.code === 'Space') {
         e.preventDefault();
         setParams((prev) => {
@@ -238,69 +343,111 @@ export function App() {
           sceneRef.current?.updateParams({ paused });
           return { ...prev, paused };
         });
-      } else if (KEY_TO_MODE[e.key]) {
-        handleSelectMode(KEY_TO_MODE[e.key]);
-      } else if (e.key === 'r' || e.key === 'R') {
+      } else if (KEY_TO_MODE[lower]) {
+        handleSelectMode(KEY_TO_MODE[lower]);
+      } else if (lower === 'r') {
         handleResetCamera();
-      } else if (e.key === 'm' || e.key === 'M') {
+      } else if (lower === 'm') {
         void handleToggleSound();
-      } else if (e.key === 'l' || e.key === 'L') {
+      } else if (lower === 'l') {
         handleToggleLanguage();
+      } else if (lower === 'h' || e.key === 'Escape') {
+        setCinemaMode((c) => (e.key === 'Escape' ? false : !c));
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [handleResetCamera, handleSelectMode, handleToggleLanguage, handleToggleSound]);
 
+  const ui = UI_I18N[lang];
+
   return (
     <main className="relative w-screen h-screen overflow-hidden bg-[#0B0F19]">
       <div
         ref={glContainerRef}
-        className="absolute inset-0 w-full h-full cursor-grab active:cursor-grabbing"
+        className={`absolute inset-0 w-full h-full ${
+          mode === 'turing' ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'
+        }`}
       />
       <canvas
         ref={hudCanvasRef}
         className="absolute inset-0 w-full h-full block pointer-events-none"
       />
 
-      <TopNav
-        mode={mode}
-        lang={lang}
-        fps={telemetry.fps}
-        statusText={telemetry.statusText}
-        onSelectMode={handleSelectMode}
-        onToggleLanguage={handleToggleLanguage}
-      />
+      {/* Cinema Mode Minimal Exit Pill */}
+      {cinemaMode && (
+        <button
+          id="btn-exit-cinema"
+          type="button"
+          onClick={() => setCinemaMode(false)}
+          className="fixed bottom-4 right-4 z-30 glass-panel glass-btn px-3 py-1.5 rounded-full text-xs text-slate-200 flex items-center gap-1.5 opacity-60 hover:opacity-100 transition cursor-pointer"
+        >
+          <Eye className="w-3.5 h-3.5 text-[#00F2FE]" />
+          <span>{ui.cinemaExit}</span>
+        </button>
+      )}
 
-      <ControlPanel
-        mode={mode}
-        lang={lang}
-        params={params}
-        zetaT={telemetry.zetaT}
-        detectedZeros={telemetry.detectedZeros}
-        soundOn={soundOn}
-        volume={volume}
-        scale={scale}
-        lpfHz={telemetry.lpfHz}
-        reverbPct={telemetry.reverbPct}
-        mobileOpen={mobilePanelOpen}
-        onToggleMobile={() => setMobilePanelOpen((o) => !o)}
-        onToggleSound={() => void handleToggleSound()}
-        onChangeVolume={handleChangeVolume}
-        onChangeScale={handleChangeScale}
-        onUpdateParams={handleUpdateParams}
-        onResetCamera={handleResetCamera}
-        onJumpNextZero={handleJumpNextZero}
-        onResetZeta={handleResetZeta}
-        onReplayEuler={handleReplayEuler}
-        onResetLorenzDefaults={handleResetLorenzDefaults}
-        onClearFourierTrail={handleClearFourierTrail}
-        onBurstChladni={handleBurstChladni}
-        onDropPendulumSwarm={handleDropPendulumSwarm}
-        onWaveCanvasReady={handleWaveCanvasReady}
-      />
+      {/* Full HUD Overlay (Smoothly hidden in Cinema Exhibition Mode) */}
+      <div
+        className={`transition-opacity duration-300 ${
+          cinemaMode ? 'opacity-0 pointer-events-none' : 'opacity-100'
+        }`}
+      >
+        <TopNav
+          mode={mode}
+          lang={lang}
+          fps={telemetry.fps}
+          statusText={telemetry.statusText}
+          isRecording={isRecording}
+          shareCopied={shareCopied}
+          autoTour={autoTour}
+          onSelectMode={handleSelectMode}
+          onToggleLanguage={handleToggleLanguage}
+          onSnapshot={handleSnapshot}
+          onToggleRecord={handleToggleRecord}
+          onShareLink={() => void handleShareLink()}
+          onToggleAutoTour={() => setAutoTour((t) => !t)}
+          onEnterCinema={() => setCinemaMode(true)}
+        />
 
-      <FormulaCard mode={mode} lang={lang} liveFormula={telemetry.liveFormula} />
+        <ControlPanel
+          mode={mode}
+          lang={lang}
+          params={params}
+          zetaT={telemetry.zetaT}
+          detectedZeros={telemetry.detectedZeros}
+          soundOn={soundOn}
+          micOn={micOn}
+          micError={micError}
+          volume={volume}
+          scale={scale}
+          timbre={timbre}
+          lpfHz={telemetry.lpfHz}
+          reverbPct={telemetry.reverbPct}
+          mobileOpen={mobilePanelOpen}
+          onToggleMobile={() => setMobilePanelOpen((o) => !o)}
+          onToggleSound={() => void handleToggleSound()}
+          onToggleMic={() => void handleToggleMic()}
+          onChangeVolume={handleChangeVolume}
+          onChangeScale={handleChangeScale}
+          onChangeTimbre={handleChangeTimbre}
+          onUpdateParams={handleUpdateParams}
+          onResetCamera={handleResetCamera}
+          onJumpNextZero={handleJumpNextZero}
+          onResetZeta={handleResetZeta}
+          onReplayEuler={handleReplayEuler}
+          onResetLorenzDefaults={handleResetLorenzDefaults}
+          onClearFourierTrail={handleClearFourierTrail}
+          onBurstChladni={handleBurstChladni}
+          onDropPendulumSwarm={handleDropPendulumSwarm}
+          onResampleOrbital={handleResampleOrbital}
+          onReseedTuring={handleReseedTuring}
+          onResetThreeBody={handleResetThreeBody}
+          onWaveCanvasReady={handleWaveCanvasReady}
+        />
+
+        <FormulaCard mode={mode} lang={lang} liveFormula={telemetry.liveFormula} />
+      </div>
     </main>
   );
 }

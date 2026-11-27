@@ -1,4 +1,4 @@
-import type { FormulaMode, FourierPreset } from '../types';
+import type { ColorTheme, FormulaMode, FourierPreset, SynthTimbre, ThreeBodyPreset } from '../types';
 
 export type Language = 'en' | 'ko';
 
@@ -15,15 +15,32 @@ export interface UIStrings {
   panelAria: string;
   dragRotateZoom: string;
   dragPanZoom: string;
+  dragPaintHint: string;
   play: string;
   pause: string;
   playPauseTitle: string;
   resetCameraTitle: string;
   soundOn: string;
   soundOff: string;
+  micOn: string;
+  micOff: string;
   scaleAria: string;
+  timbreLabels: Record<SynthTimbre, string>;
   masterVolume: string;
   simSpeed: string;
+  // Creator tools & Visuals
+  snapshotTitle: string;
+  recordStart: string;
+  recordStop: string;
+  shareTitle: string;
+  shareCopied: string;
+  tourStart: string;
+  tourStop: string;
+  cinemaHide: string;
+  cinemaExit: string;
+  themeLabel: string;
+  themeNames: Record<ColorTheme, string>;
+  bloomLabel: string;
   // 1. Zeta
   zetaScrubT: string;
   zetaDepth3D: string;
@@ -100,11 +117,34 @@ export interface UIStrings {
   pendMassRatio: string;
   pendSwarm: string;
   pendDropAgain: string;
+  // 13. Quantum Orbitals
+  orbN: string;
+  orbL: string;
+  orbM: string;
+  orbResample: string;
+  // 14. Gray-Scott Turing
+  turingFeed: string;
+  turingKill: string;
+  turingBrush: string;
+  turingReseed: string;
+  turingPresetLabels: [string, string, string, string];
+  // 15. Three-Body Problem
+  tbMass3: string;
+  tbResetOrbit: string;
+  tbPresets: Record<ThreeBodyPreset, string>;
+  // 16. Black Hole Lensing
+  bhMass: string;
+  bhDiskGlow: string;
+  bhTilt: string;
+  // 17. Custom Formula Lab
+  customParamA: string;
+  customParamB: string;
+  customHint: string;
+  customPresetLabels: [string, string, string, string];
   // Formula Card
   formulaCardAria: string;
   collapse: string;
   expand: string;
-  // Language switch
   langToggleTitle: string;
 }
 
@@ -126,7 +166,7 @@ export const FORMULA_I18N: Record<Language, Record<FormulaMode, FormulaText>> = 
       tabLabel: 'Lorenz Attractor',
       title: 'Lorenz Chaotic Attractor · 50K GPU',
       meaning:
-        '50,000 GPU particles flow endlessly along the twin-lobed strange attractor without ever repeating a path. Velocity and curvature surges shift particle color temperature toward neon magenta while opening the LPF filter and reverb.',
+        '50,000 GPU particles flow endlessly along the twin-lobed strange attractor without ever repeating a path. Velocity and curvature surges shift particle color temperature while opening the LPF filter and reverb.',
     },
     fourier: {
       tabLabel: 'Fourier Epicycles',
@@ -174,13 +214,43 @@ export const FORMULA_I18N: Record<Language, Record<FormulaMode, FormulaText>> = 
       tabLabel: '3D Superformula',
       title: 'Gielis 3D Superformula · Organic Geometry',
       meaning:
-        'Johan Gielis’s single unified equation generates starfish, sea urchins, crystal polyhedra, and floral blooms in 3D space. Watch 22,000 bioluminescent particles morph seamlessly across nature’s symmetries.',
+        'Johan Gielis’s single unified equation generates starfish, sea urchins, crystal polyhedra, and floral blooms in 3D space. Watch 20,000 bioluminescent particles morph seamlessly across nature’s symmetries.',
     },
     pendulum: {
       tabLabel: 'Double Pendulum',
       title: 'Double Pendulum · Butterfly Effect Swarm (48×)',
       meaning:
-        '48 double pendulums drop from angles differing by just 0.0005 rad. For a few seconds they swing in uncanny unison—then explode into a luminous chaotic spectrum, visually proving sensitive dependence on initial conditions.',
+        '48 double pendulums drop from angles differing by just 0.0005 rad. For a few seconds they swing in uncanny unison—then explode into a luminous chaotic spectrum, proving sensitive dependence on initial conditions.',
+    },
+    orbital: {
+      tabLabel: 'Quantum Orbitals',
+      title: 'Hydrogen Atom Wavefunction · ψ(n,ℓ,m)',
+      meaning:
+        '32,000 electron samples drawn directly from |ψ(n,ℓ,m)|² via Metropolis-Hastings MCMC. Adjust quantum numbers (n, ℓ, m) to watch s, p, d, and f probability clouds and positive/negative wave-phase lobes materialize in 3D.',
+    },
+    turing: {
+      tabLabel: 'Turing Patterns',
+      title: 'Gray-Scott Reaction-Diffusion · GPU FBO',
+      meaning:
+        'Alan Turing’s morphogenesis mechanism solved live on a ping-pong GPU framebuffer. Paint directly on the canvas with your mouse to seed living corals, dividing cells, labyrinths, and leopard spots.',
+    },
+    threebody: {
+      tabLabel: 'Three-Body Chaos',
+      title: 'Newtonian Three-Body Gravitational Orbits',
+      meaning:
+        'Three luminous stars dance under exact symplectic gravity—beginning in the famous periodic Figure-8 choreography. Nudge Star 3’s mass by just 0.02 and watch mathematical eternity collapse into gravitational chaos.',
+    },
+    blackhole: {
+      tabLabel: 'Black Hole Lensing',
+      title: 'Schwarzschild Gravitational Lensing · GLSL',
+      meaning:
+        'Real-time general-relativistic raymarching bends photons around a Schwarzschild photon sphere, warping the glowing relativistic accretion disk into a luminous upper and lower Einstein Ring halo.',
+    },
+    custom: {
+      tabLabel: 'Custom Formula Lab',
+      title: 'Custom 3D Parametric Sandbox',
+      meaning:
+        'Type any mathematical equations for x(t), y(t), and z(t) using sin, cos, exp, pow, a, b, and pi. Our zero-eval compiler transforms your formula live into a glowing 3D neon sculpture with racing comets.',
     },
   },
   ko: {
@@ -200,7 +270,7 @@ export const FORMULA_I18N: Record<Language, Record<FormulaMode, FormulaText>> = 
       tabLabel: '로렌츠 끌개',
       title: 'Lorenz Chaotic Attractor · 50K GPU',
       meaning:
-        '50,000개의 GPU 파티클이 나비 날개 형태의 이상한 끌개(Strange Attractor) 위를 영원히 겹치지 않고 흐릅니다. 속도와 곡률이 급변하는 중심 전이 구간에서 색온도가 마젠타로 달아오르며 필터와 리버브가 열립니다.',
+        '50,000개의 GPU 파티클이 나비 날개 형태의 이상한 끌개(Strange Attractor) 위를 영원히 겹치지 않고 흐릅니다. 속도와 곡률이 급변하는 중심 전이 구간에서 색온도가 변화하며 필터와 리버브가 열립니다.',
     },
     fourier: {
       tabLabel: '푸리에 주전원',
@@ -248,13 +318,43 @@ export const FORMULA_I18N: Record<Language, Record<FormulaMode, FormulaText>> = 
       tabLabel: '3D 슈퍼포뮬러',
       title: 'Gielis 3D Superformula · Organic Geometry',
       meaning:
-        '요한 길리스의 단 하나의 통합 방정식으로 불가사리, 연꽃, 성게 껍질, 크리스탈 다면체까지 자연계의 모든 유기적 형태를 22,000개 발광 입자로 실시간 변형·생성합니다.',
+        '요한 길리스의 단 하나의 통합 방정식으로 불가사리, 연꽃, 성게 껍질, 크리스탈 다면체까지 자연계의 모든 유기적 형태를 20,000개 발광 입자로 실시간 변형·생성합니다.',
     },
     pendulum: {
       tabLabel: '이중 진자 카오스',
       title: 'Double Pendulum · Butterfly Effect Swarm (48×)',
       meaning:
         '초기 각도가 불과 0.0005 rad씩만 다른 48개의 이중 진자를 동시에 낙하시킵니다. 처음 몇 초간 완벽히 일치해 움직이다가 순식간에 무지개빛 카오스로 폭발하는 나비 효과를 실시간으로 목격하세요.',
+    },
+    orbital: {
+      tabLabel: '양자 오비탈',
+      title: 'Hydrogen Atom Wavefunction · ψ(n,ℓ,m)',
+      meaning:
+        '수소 원자의 슈뢰딩거 방정식 해 |ψ(n,ℓ,m)|²에서 32,000개의 전자 확률 구름을 MCMC로 샘플링합니다. 양자수 (n, ℓ, m)를 조절해 s·p·d·f 오비탈의 대칭 엽과 파동 위상을 3D로 탐험하세요.',
+    },
+    turing: {
+      tabLabel: '튜링 패턴',
+      title: 'Gray-Scott Reaction-Diffusion · GPU FBO',
+      meaning:
+        '앨런 튜링의 생물 형태형성 방정식을 GPU 핑퐁 프레임버퍼로 실시간 연산합니다. 마우스로 화면을 문지르면 산호·세포 분열·미로·표범 무늬가 살아 움직이듯 자라납니다.',
+    },
+    threebody: {
+      tabLabel: '3체 문제',
+      title: 'Newtonian Three-Body Gravitational Orbits',
+      meaning:
+        '세 천체가 중력으로 얽혀 그리는 유명한 8자형(Figure-8) 주기 궤도를 심플렉틱 적분기로 계산합니다. 3번 별의 질량을 단 0.02만 바꿔도 영원하던 궤도가 예측 불가능한 중력 카오스로 붕괴합니다.',
+    },
+    blackhole: {
+      tabLabel: '블랙홀 중력렌즈',
+      title: 'Schwarzschild Gravitational Lensing · GLSL',
+      meaning:
+        '일반상대성이론의 슈바르츠실트 광자구 주위로 빛이 휘어지는 측지선을 실시간 GLSL 레이마칭으로 렌더링합니다. 강착원반의 빛이 사건의 지평선 위아래로 휘어져 아인슈타인 링을 이룹니다.',
+    },
+    custom: {
+      tabLabel: '커스텀 수식 랩',
+      title: 'Custom 3D Parametric Sandbox',
+      meaning:
+        'x(t), y(t), z(t) 수식을 직접 입력하면 안전한 수식 파서가 즉시 3D 발광 네온 조형물로 변환합니다. sin, cos, exp, pow, a, b, pi를 조합해 나만의 수학 우주를 만들어 보세요.',
     },
   },
 };
@@ -267,15 +367,31 @@ export const UI_I18N: Record<Language, UIStrings> = {
     panelAria: 'Simulation control panel',
     dragRotateZoom: 'Drag to orbit · Scroll to zoom',
     dragPanZoom: 'Drag to pan · Scroll to zoom',
+    dragPaintHint: 'Drag on canvas to paint chemicals',
     play: 'Play',
     pause: 'Pause',
     playPauseTitle: 'Play / Pause (Space)',
     resetCameraTitle: 'Reset Camera (R)',
     soundOn: 'Sound ON',
     soundOff: 'Sound OFF',
+    micOn: 'Mic VJ ON',
+    micOff: 'Mic VJ',
     scaleAria: 'Musical scale',
+    timbreLabels: { piano: 'Piano Bell', harp: 'Crystal Harp', pad: 'Space Pad' },
     masterVolume: 'Master Volume',
     simSpeed: 'Simulation Speed',
+    snapshotTitle: 'Save HD PNG Snapshot (HUD-free)',
+    recordStart: 'REC',
+    recordStop: 'STOP',
+    shareTitle: 'Copy shareable URL with current parameters',
+    shareCopied: 'Copied!',
+    tourStart: 'Auto Tour',
+    tourStop: 'Stop Tour',
+    cinemaHide: 'Cinema (H)',
+    cinemaExit: 'Exit Cinema (H)',
+    themeLabel: 'Palette',
+    themeNames: { cyber: 'Cyber', solar: 'Solar', aurora: 'Aurora', arctic: 'Arctic' },
+    bloomLabel: 'HDR Bloom Glow',
     zetaScrubT: 'Imaginary Part t',
     zetaDepth3D: '3D Helix Depth (Z = t)',
     zetaJumpZero: 'Jump to Next Zero',
@@ -292,8 +408,8 @@ export const UI_I18N: Record<Language, UIStrings> = {
     lorenzBeta: 'β (Geometry)',
     autoOrbit: 'Auto-orbit',
     lorenzRestore: 'Classic Preset',
-    lorenzSlow: 'Slow (Violet)',
-    lorenzFast: 'Fast (Magenta)',
+    lorenzSlow: 'Slow (Low)',
+    lorenzFast: 'Fast (Peak)',
     fourierTerms: 'Epicycle Harmonics (N)',
     fourierCirclesUnit: (n) => `${n} circles`,
     fourierDepth3D: '3D Time Helix Depth',
@@ -345,6 +461,30 @@ export const UI_I18N: Record<Language, UIStrings> = {
     pendMassRatio: 'Mass Ratio (m₂/m₁)',
     pendSwarm: 'Swarm Count',
     pendDropAgain: 'Drop Swarm Again',
+    orbN: 'Principal Quantum n',
+    orbL: 'Azimuthal Quantum l',
+    orbM: 'Magnetic Quantum m',
+    orbResample: 'Resample 32K Cloud',
+    turingFeed: 'Feed Rate (F)',
+    turingKill: 'Kill Rate (k)',
+    turingBrush: 'Brush Radius',
+    turingReseed: 'Seed Fresh Colonies',
+    turingPresetLabels: ['Coral', 'Mitosis', 'Maze', 'Spots'],
+    tbMass3: 'Star 3 Mass (m₃)',
+    tbResetOrbit: 'Reset Orbit',
+    tbPresets: {
+      figure8: 'Figure-8 ∞',
+      butterfly: 'Butterfly',
+      lagrange: 'Lagrange Δ',
+      chaos: '3D Slingshot',
+    },
+    bhMass: 'Black Hole Mass (r_s)',
+    bhDiskGlow: 'Accretion Disk Glow',
+    bhTilt: 'Disk Tilt Angle',
+    customParamA: 'Parameter a',
+    customParamB: 'Parameter b',
+    customHint: 'Vars: t, a, b, pi · Fns: sin, cos, exp, pow, abs',
+    customPresetLabels: ['Trefoil Knot', 'Torus Knot', 'Rose Helix', '3D Butterfly'],
     formulaCardAria: 'Active formula and geometric intuition',
     collapse: 'Hide',
     expand: 'Show',
@@ -357,15 +497,31 @@ export const UI_I18N: Record<Language, UIStrings> = {
     panelAria: '시뮬레이션 제어 패널',
     dragRotateZoom: '드래그 회전 · 스크롤 줌',
     dragPanZoom: '드래그 팬 · 스크롤 줌',
+    dragPaintHint: '화면을 드래그해 화학 씨앗 그리기',
     play: '재생',
     pause: '일시정지',
     playPauseTitle: '일시정지 / 재생 (Space)',
     resetCameraTitle: '카메라 초기화 (R)',
     soundOn: 'Sound ON',
     soundOff: 'Sound OFF',
+    micOn: '마이크 VJ ON',
+    micOff: '마이크 VJ',
     scaleAria: '음계 선택',
+    timbreLabels: { piano: '피아노 벨', harp: '크리스탈 하프', pad: '우주 패드' },
     masterVolume: '마스터 볼륨',
     simSpeed: '시뮬레이션 속도',
+    snapshotTitle: '고화질 PNG 배경화면 저장 (UI 제외)',
+    recordStart: '녹화',
+    recordStop: '중지',
+    shareTitle: '현재 수식·계수 상태 공유 링크 복사',
+    shareCopied: '복사됨!',
+    tourStart: '자동 투어',
+    tourStop: '투어 중지',
+    cinemaHide: '전시모드 (H)',
+    cinemaExit: '전시모드 종료 (H)',
+    themeLabel: '컬러 테마',
+    themeNames: { cyber: '사이버', solar: '솔라골드', aurora: '오로라', arctic: '아틱' },
+    bloomLabel: 'HDR 블룸 글로우',
     zetaScrubT: '허수부 t 탐색',
     zetaDepth3D: '3D 나선 깊이 (Z = t)',
     zetaJumpZero: '다음 영점으로 점프',
@@ -382,8 +538,8 @@ export const UI_I18N: Record<Language, UIStrings> = {
     lorenzBeta: 'β (기하학적 비율)',
     autoOrbit: '자동 회전',
     lorenzRestore: '고전 계수 복원',
-    lorenzSlow: '저속 (바이올렛)',
-    lorenzFast: '고속 (네온 마젠타)',
+    lorenzSlow: '저속',
+    lorenzFast: '고속 피크',
     fourierTerms: '주전원 차수 (N)',
     fourierCirclesUnit: (n) => `${n}개 원`,
     fourierDepth3D: '3D 시간 나선 깊이',
@@ -435,6 +591,30 @@ export const UI_I18N: Record<Language, UIStrings> = {
     pendMassRatio: '질량비 (m₂/m₁)',
     pendSwarm: '진자 군집 수',
     pendDropAgain: '군집 다시 낙하시키기',
+    orbN: '주양자수 (n)',
+    orbL: '방위양자수 (l)',
+    orbM: '자기양자수 (m)',
+    orbResample: '32K 구름 재샘플링',
+    turingFeed: '공급률 (F)',
+    turingKill: '소멸률 (k)',
+    turingBrush: '브러시 크기',
+    turingReseed: '새 군집 초기화',
+    turingPresetLabels: ['산호초', '세포분열', '미로', '표범무늬'],
+    tbMass3: '3번 별 질량 (m₃)',
+    tbResetOrbit: '궤도 초기화',
+    tbPresets: {
+      figure8: '8자 궤도 ∞',
+      butterfly: '나비 궤도',
+      lagrange: '라그랑주 Δ',
+      chaos: '3D 스윙바이',
+    },
+    bhMass: '블랙홀 질량 (r_s)',
+    bhDiskGlow: '강착원반 광도',
+    bhTilt: '원반 기울기',
+    customParamA: '매개변수 a',
+    customParamB: '매개변수 b',
+    customHint: '변수: t, a, b, pi · 함수: sin, cos, exp, pow, abs',
+    customPresetLabels: ['트레포일 매듭', '토러스 매듭', '장미 나선', '3D 나비곡선'],
     formulaCardAria: '현재 수식 및 기하학적 의미',
     collapse: '접기',
     expand: '펼치기',

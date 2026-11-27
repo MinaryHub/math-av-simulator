@@ -1,6 +1,13 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { CopyShader } from 'three/examples/jsm/shaders/CopyShader.js';
 import type { GenerativeAudioEngine } from '../audio/GenerativeAudioEngine';
+import type { Language } from '../i18n/translations';
+import { compileMathExpression, type CompiledExpr } from '../math/expressionParser';
 import {
   CHLADNI_PRESETS,
   computeZetaCritical,
@@ -13,8 +20,24 @@ import {
   superformulaRadius,
   type PendulumState,
 } from '../math/formulas';
-import type { Language } from '../i18n/translations';
-import type { FormulaMode, SimulatorParams, TelemetrySnapshot, ZeroEvent } from '../types';
+import {
+  createThreeBodyPreset,
+  sampleHydrogenOrbitalCloud,
+  stepThreeBodyVerlet,
+  type BodyState,
+} from '../math/quantumAndPhysics';
+import type { ColorTheme, FormulaMode, SimulatorParams, TelemetrySnapshot, ZeroEvent } from '../types';
+import {
+  BLACKHOLE_FRAG,
+  FRACTAL_FRAG,
+  FULLSCREEN_VERT,
+  PARTICLE_FRAG,
+  PARTICLE_VERT,
+  THEME_BG_HEX,
+  THEME_INDEX,
+  TURING_RENDER_FRAG,
+  TURING_SIM_FRAG,
+} from './shaders';
 
 interface ZetaPoint {
   t: number;
@@ -37,160 +60,25 @@ interface RippleWave {
   label?: string;
 }
 
-const PARTICLE_VERT = /* glsl */ `
-  attribute float aHeat;
-  uniform float uPointScale;
-  varying float vHeat;
-
-  void main() {
-    vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
-    gl_Position = projectionMatrix * mvPos;
-    float dist = max(1.0, -mvPos.z);
-    gl_PointSize = clamp(uPointScale / dist * (0.75 + 0.85 * aHeat), 1.4, 28.0);
-    vHeat = aHeat;
-  }
-`;
-
-const PARTICLE_FRAG = /* glsl */ `
-  uniform float uAlpha;
-  uniform int uColorMode;
-  varying float vHeat;
-
-  vec3 heatColor(float t) {
-    if (uColorMode == 1) {
-      return mix(vec3(0.28, 0.45, 0.72), vec3(0.0, 0.95, 1.0), t);
-    }
-    if (uColorMode == 2) {
-      // Golden Angle Phyllotaxis: Deep Emerald-Cyan -> Cyber Cyan -> Warm Amber Gold -> Magenta Core
-      vec3 g0 = vec3(0.04, 0.36, 0.62);
-      vec3 g1 = vec3(0.00, 0.95, 1.00);
-      vec3 g2 = vec3(0.98, 0.68, 0.14);
-      vec3 g3 = vec3(1.00, 0.22, 0.56);
-      if (t < 0.36) return mix(g0, g1, t / 0.36);
-      if (t < 0.74) return mix(g1, g2, (t - 0.36) / 0.38);
-      return mix(g2, g3, (t - 0.74) / 0.26);
-    }
-    vec3 c0 = vec3(0.23, 0.16, 0.80); // deep violet
-    vec3 c1 = vec3(0.00, 0.72, 0.92); // ocean cyan
-    vec3 c2 = vec3(0.00, 0.95, 1.00); // cyber cyan #00F2FE
-    vec3 c3 = vec3(1.00, 0.16, 0.52); // neon magenta #FF2A85
-    vec3 c4 = vec3(1.00, 0.88, 0.96); // incandescent core
-    if (t < 0.30) return mix(c0, c1, t / 0.30);
-    if (t < 0.60) return mix(c1, c2, (t - 0.30) / 0.30);
-    if (t < 0.86) return mix(c2, c3, (t - 0.60) / 0.26);
-    return mix(c3, c4, (t - 0.86) / 0.14);
-  }
-
-  void main() {
-    vec2 uv = gl_PointCoord - vec2(0.5);
-    float r2 = dot(uv, uv);
-    if (r2 > 0.25) discard;
-    float glow = exp(-r2 * 18.0);
-    float core = exp(-r2 * 52.0);
-    vec3 col = heatColor(clamp(vHeat, 0.0, 1.0));
-    col += vec3(0.45, 0.55, 0.65) * core;
-    gl_FragColor = vec4(col, glow * uAlpha);
-  }
-`;
-
-// Real-time GPU Fragment Shader for Smooth Bioluminescent Julia & Mandelbrot Fractals
-const FRACTAL_VERT = /* glsl */ `
-  varying vec2 vUv;
-  void main() {
-    vUv = uv;
-    gl_Position = vec4(position.xy, 0.0, 1.0);
-  }
-`;
-
-const FRACTAL_FRAG = /* glsl */ `
-  precision highp float;
-  varying vec2 vUv;
-
-  uniform vec2 uResolution;
-  uniform vec2 uCenter;
-  uniform vec2 uC;
-  uniform float uZoom;
-  uniform float uTime;
-  uniform int uMode; // 0 = Julia, 1 = Mandelbrot
-  uniform int uMaxIter;
-
-  vec3 neonPalette(float t) {
-    vec3 obsidian = vec3(0.043, 0.059, 0.098);
-    vec3 indigo   = vec3(0.16, 0.11, 0.56);
-    vec3 cyan     = vec3(0.00, 0.95, 1.00);
-    vec3 magenta  = vec3(1.00, 0.16, 0.52);
-    vec3 white    = vec3(0.95, 0.98, 1.00);
-
-    float p = fract(t);
-    if (p < 0.25) return mix(obsidian, indigo, p / 0.25);
-    if (p < 0.55) return mix(indigo, cyan, (p - 0.25) / 0.30);
-    if (p < 0.82) return mix(cyan, magenta, (p - 0.55) / 0.27);
-    return mix(magenta, white, (p - 0.82) / 0.18);
-  }
-
-  void main() {
-    vec2 aspect = vec2(uResolution.x / max(1.0, uResolution.y), 1.0);
-    vec2 p = (vUv - 0.5) * 2.0 * aspect;
-    vec2 coord = uCenter + p * (1.55 / max(0.25, uZoom));
-
-    vec2 z = (uMode == 0) ? coord : vec2(0.0);
-    vec2 c = (uMode == 0) ? uC : coord;
-
-    float iter = 0.0;
-    float maxIt = float(uMaxIter);
-    float trap = 1e6;
-    bool escaped = false;
-
-    for (int i = 0; i < 320; i++) {
-      if (i >= uMaxIter) break;
-      float x = z.x * z.x - z.y * z.y + c.x;
-      float y = 2.0 * z.x * z.y + c.y;
-      z = vec2(x, y);
-      float m2 = dot(z, z);
-      trap = min(trap, abs(z.x * z.y) + 0.08 * m2);
-      if (m2 > 256.0) {
-        // Smooth normalized iteration count (eliminates banding!)
-        float logZn = log(m2) * 0.5;
-        float nu = log(logZn / log(2.0)) / log(2.0);
-        iter = float(i) + 1.0 - nu;
-        escaped = true;
-        break;
-      }
-    }
-
-    vec3 col;
-    if (!escaped) {
-      // Interior deep obsidian with subtle bioluminescent orbit-trap glow
-      float glow = exp(-trap * 7.5);
-      col = vec3(0.043, 0.059, 0.098) + vec3(0.0, 0.42, 0.58) * glow * 0.65;
-    } else {
-      float norm = iter / maxIt;
-      float wave = pow(norm, 0.55) * 2.4 + 0.06;
-      vec3 pal = neonPalette(wave);
-      // Smoothly blend far exterior into deep obsidian #0B0F19 while blazing at fractal filaments
-      float fadeIn = smoothstep(0.015, 0.14, norm);
-      vec3 obsidian = vec3(0.043, 0.059, 0.098);
-      col = mix(obsidian, pal * (0.68 + 0.72 * smoothstep(0.05, 0.45, norm)), fadeIn);
-      col += vec3(0.0, 0.95, 1.0) * exp(-trap * 8.5) * 0.24 * fadeIn;
-    }
-
-    gl_FragColor = vec4(col, 1.0);
-  }
-`;
+const ACTIVE_PARTICLE_MATS = new Set<THREE.ShaderMaterial>();
 
 function createParticleMaterial(pointScale: number, alpha: number, colorMode = 0): THREE.ShaderMaterial {
-  return new THREE.ShaderMaterial({
+  const mat = new THREE.ShaderMaterial({
     vertexShader: PARTICLE_VERT,
     fragmentShader: PARTICLE_FRAG,
     uniforms: {
       uPointScale: { value: pointScale },
       uAlpha: { value: alpha },
       uColorMode: { value: colorMode },
+      uTheme: { value: 0 },
+      uPulse: { value: 0 },
     },
     transparent: true,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
   });
+  ACTIVE_PARTICLE_MATS.add(mat);
+  return mat;
 }
 
 function createCircleLine(radius: number, hexColor: number, opacity: number, segments = 88): THREE.Line {
@@ -248,6 +136,10 @@ const SUPER_V = 125;
 const SUPER_COUNT = SUPER_U * SUPER_V;
 const MAX_PENDULUMS = 48;
 const PEND_TRAIL_LEN = 110;
+const ORBITAL_COUNT = 32000;
+const TURING_RES = 512;
+const TB_TRAIL_LEN = 720;
+const CUSTOM_SEGMENTS = 1800;
 const MAX_RIPPLE_RINGS = 18;
 const RIPPLE_SEGMENTS = 64;
 
@@ -261,10 +153,28 @@ export class MathScene {
   private controls: OrbitControls;
   private audio: GenerativeAudioEngine;
 
-  // Dedicated fullscreen orthographic pass for GPU Fractal Fragment Shader
+  // Post-processing HDR Bloom pipeline
+  private composer!: EffectComposer;
+  private renderPass!: RenderPass;
+  private bloomPass!: UnrealBloomPass;
+
+  // Dedicated fullscreen orthographic passes (Fractals, Black Hole, Turing FBO)
+  private orthoCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private fractalScene = new THREE.Scene();
-  private fractalCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private fractalMat!: THREE.ShaderMaterial;
+  private blackHoleScene = new THREE.Scene();
+  private blackHoleMat!: THREE.ShaderMaterial;
+  private turingSimScene = new THREE.Scene();
+  private turingDisplayScene = new THREE.Scene();
+  private turingSimMat!: THREE.ShaderMaterial;
+  private turingRenderMat!: THREE.ShaderMaterial;
+  private turingRT_A!: THREE.WebGLRenderTarget;
+  private turingRT_B!: THREE.WebGLRenderTarget;
+
+  // WebM Video Recorder state
+  private mediaRecorder: MediaRecorder | null = null;
+  private recordedChunks: Blob[] = [];
+  private micPulse = 0;
 
   private mode: FormulaMode = 'zeta';
   private lang: Language = 'en';
@@ -296,6 +206,9 @@ export class MathScene {
   private lissGroup = new THREE.Group();
   private superGroup = new THREE.Group();
   private pendulumGroup = new THREE.Group();
+  private orbitalGroup = new THREE.Group();
+  private threeBodyGroup = new THREE.Group();
+  private customGroup = new THREE.Group();
   private rippleGroup = new THREE.Group();
 
   // 1. Zeta buffers
@@ -368,7 +281,7 @@ export class MathScene {
   private chladniActiveN = 3;
   private chladniActiveM = 5;
 
-  // 9. Klein Bottle buffers (20,000 particles + 12 meridian seams + geodesic probe)
+  // 9. Klein Bottle buffers
   private kleinGeo!: THREE.BufferGeometry;
   private kleinSeamLines: THREE.LineLoop[] = [];
   private kleinProbeGeo!: THREE.BufferGeometry;
@@ -383,12 +296,12 @@ export class MathScene {
   private lissCometT = 0;
   private lissLastChime = 0;
 
-  // 11. 3D Gielis Superformula buffers (20,000 particles)
+  // 11. 3D Gielis Superformula buffers
   private superGeo!: THREE.BufferGeometry;
   private superMorphClock = 0;
   private superLastPresetIdx = 0;
 
-  // 12. Double Pendulum Chaos Swarm buffers (48 RK4 pendulums)
+  // 12. Double Pendulum Chaos Swarm buffers
   private pendulums: PendulumState[] = [];
   private pendTrails: Array<Array<[number, number]>> = [];
   private pendTrailGeo!: THREE.BufferGeometry;
@@ -398,6 +311,40 @@ export class MathScene {
   private pendElapsed = 0;
   private pendLastFlipTime = 0;
   private pendHeroFlips = 0;
+
+  // 13. Quantum Hydrogen Orbital buffers (32,000 MCMC samples)
+  private orbitalGeo!: THREE.BufferGeometry;
+  private orbitalPhaseClock = 0;
+
+  // 14. Gray-Scott Turing brush state
+  private turingBrushActive = false;
+  private turingBrushUv = new THREE.Vector2(0.5, 0.5);
+  private turingSteps = 0;
+
+  // 15. Three-Body Gravitational Chaos buffers
+  private tbBodies: BodyState[] = [];
+  private tbTrails: Array<Array<[number, number, number]>> = [[], [], []];
+  private tbTrailGeos: THREE.BufferGeometry[] = [];
+  private tbStarGeo!: THREE.BufferGeometry;
+  private tbLastFlybyTime = 0;
+  private tbFlybys = 0;
+
+  // 16. Black Hole interactive orbit angles
+  private bhYaw = 0.25;
+  private bhPitch = 0.16;
+  private bhDragActive = false;
+  private bhLastPtrX = 0;
+  private bhLastPtrY = 0;
+
+  // 17. Custom Parametric Sandbox buffers
+  private customLineGeo!: THREE.BufferGeometry;
+  private customGlowGeo!: THREE.BufferGeometry;
+  private customCometGeo!: THREE.BufferGeometry;
+  private customFnX: CompiledExpr = (t) => Math.sin(t);
+  private customFnY: CompiledExpr = (t) => Math.cos(t);
+  private customFnZ: CompiledExpr = (t) => Math.sin(2 * t);
+  private customError: string | null = null;
+  private customCometT = 0;
 
   // Pooled 3D ripples
   private ripples: RippleWave[] = [];
@@ -450,7 +397,7 @@ export class MathScene {
       this.isUserDragging = false;
     });
 
-    // Build all 12 mathematical worlds
+    // Build all 17 mathematical worlds
     this.buildStarfield();
     this.buildZetaScene();
     this.buildEulerScene();
@@ -464,6 +411,11 @@ export class MathScene {
     this.buildLissajousScene();
     this.buildSuperformulaScene();
     this.buildPendulumScene();
+    this.buildOrbitalScene();
+    this.buildTuringScene();
+    this.buildThreeBodyScene();
+    this.buildBlackHoleScene();
+    this.buildCustomScene();
     this.buildRipplePool();
 
     this.scene.add(
@@ -478,10 +430,22 @@ export class MathScene {
       this.lissGroup,
       this.superGroup,
       this.pendulumGroup,
+      this.orbitalGroup,
+      this.threeBodyGroup,
+      this.customGroup,
       this.rippleGroup
     );
 
-    // Bind events (including fractal pan/zoom)
+    // HDR Bloom Postprocessing Pipeline (CopyShader final pass preserves exact sRGB #0B0F19 without double-gamma)
+    this.composer = new EffectComposer(this.renderer);
+    this.renderPass = new RenderPass(this.scene, this.camera);
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(1, 1), initialParams.bloomStrength, 0.55, 0.25);
+    const copyPass = new ShaderPass(CopyShader);
+    this.composer.addPass(this.renderPass);
+    this.composer.addPass(this.bloomPass);
+    this.composer.addPass(copyPass);
+
+    // Bind events (including fractal pan/zoom, Turing brush, Black Hole orbit)
     this.handleResize = this.handleResize.bind(this);
     this.handleDoubleClick = this.handleDoubleClick.bind(this);
     this.handlePointerDown = this.handlePointerDown.bind(this);
@@ -499,6 +463,8 @@ export class MathScene {
     dom.addEventListener('wheel', this.handleWheel, { passive: false });
     this.handleResize();
 
+    this.applyTheme(initialParams.theme);
+    this.recompileCustom();
     this.resetZeta(11.8);
     this.setMode('zeta');
 
@@ -514,10 +480,81 @@ export class MathScene {
     this.lang = lang;
   }
 
+  public getCustomError(): string | null {
+    return this.customError;
+  }
+
+  public applyTheme(theme: ColorTheme): void {
+    const idx = THEME_INDEX[theme] ?? 0;
+    this.renderer.setClearColor(THEME_BG_HEX[theme] ?? 0x0b0f19, 1);
+    for (const mat of ACTIVE_PARTICLE_MATS) {
+      if (mat.uniforms.uTheme) mat.uniforms.uTheme.value = idx;
+    }
+    if (this.fractalMat) this.fractalMat.uniforms.uTheme.value = idx;
+    if (this.blackHoleMat) this.blackHoleMat.uniforms.uTheme.value = idx;
+    if (this.turingRenderMat) this.turingRenderMat.uniforms.uTheme.value = idx;
+  }
+
+  /** Renders a crisp HUD-free PNG artwork snapshot and triggers immediate download */
+  public captureSnapshot(): void {
+    this.renderActiveFrame();
+    const url = this.renderer.domElement.toDataURL('image/png');
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `math-cosmos-${this.mode}-${Date.now()}.png`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  }
+
+  /** Starts 60fps WebM canvas video recording */
+  public startRecording(): boolean {
+    if (this.mediaRecorder || typeof MediaRecorder === 'undefined') return false;
+    try {
+      const stream = this.renderer.domElement.captureStream(60);
+      const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
+        ? 'video/webm;codecs=vp9'
+        : 'video/webm';
+      this.recordedChunks = [];
+      const mr = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 6_500_000 });
+      mr.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) this.recordedChunks.push(e.data);
+      };
+      mr.onstop = () => {
+        const blob = new Blob(this.recordedChunks, { type: mime });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `math-cosmos-${this.mode}-${Date.now()}.webm`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
+        this.recordedChunks = [];
+      };
+      mr.start();
+      this.mediaRecorder = mr;
+      return true;
+    } catch {
+      this.mediaRecorder = null;
+      return false;
+    }
+  }
+
+  public stopRecording(): void {
+    if (this.mediaRecorder && this.mediaRecorder.state !== 'inactive') {
+      this.mediaRecorder.stop();
+    }
+    this.mediaRecorder = null;
+  }
+
   public updateParams(next: Partial<SimulatorParams>): void {
     const prev = this.params;
     this.params = { ...this.params, ...next };
 
+    if (next.theme !== undefined && next.theme !== prev.theme) {
+      this.applyTheme(next.theme);
+    }
     if (next.zetaDepth3D !== undefined && Math.abs(next.zetaDepth3D - prev.zetaDepth3D) > 0.001 && this.mode === 'zeta') {
       this.resetCamera();
     }
@@ -549,6 +586,23 @@ export class MathScene {
     if (next.pendAngleDeg !== undefined || next.pendSwarmCount !== undefined) {
       this.dropPendulumSwarm();
     }
+    if (next.orbN !== undefined || next.orbL !== undefined || next.orbM !== undefined) {
+      // Clamp quantum constraints: 0 <= l <= n - 1, -l <= m <= l
+      const n = Math.max(1, Math.min(5, this.params.orbN));
+      const l = Math.max(0, Math.min(n - 1, this.params.orbL));
+      const m = Math.max(-l, Math.min(l, this.params.orbM));
+      this.params.orbN = n;
+      this.params.orbL = l;
+      this.params.orbM = m;
+      this.resampleOrbital();
+      this.audio.triggerNote(0.2 + (n + l) * 0.09, 0.72, 0, true);
+    }
+    if (next.tbPreset !== undefined || next.tbMass3 !== undefined) {
+      this.resetThreeBody();
+    }
+    if (next.customX !== undefined || next.customY !== undefined || next.customZ !== undefined) {
+      this.recompileCustom();
+    }
   }
 
   public setMode(mode: FormulaMode): void {
@@ -564,7 +618,12 @@ export class MathScene {
     this.lissGroup.visible = mode === 'lissajous';
     this.superGroup.visible = mode === 'superformula';
     this.pendulumGroup.visible = mode === 'pendulum';
-    this.controls.enabled = mode !== 'fractal';
+    this.orbitalGroup.visible = mode === 'orbital';
+    this.threeBodyGroup.visible = mode === 'threebody';
+    this.customGroup.visible = mode === 'custom';
+
+    // Disable 3D OrbitControls on fullscreen 2D/raymarching/paint shader modes
+    this.controls.enabled = mode !== 'fractal' && mode !== 'turing' && mode !== 'blackhole';
     this.ripples = [];
 
     if (mode === 'euler') {
@@ -577,6 +636,10 @@ export class MathScene {
       this.burstChladniParticles(0.32);
     } else if (mode === 'pendulum') {
       this.dropPendulumSwarm();
+    } else if (mode === 'threebody') {
+      this.resetThreeBody();
+    } else if (mode === 'turing' && this.turingSteps === 0) {
+      this.reseedTuring();
     }
     this.resetCamera();
   }
@@ -588,6 +651,12 @@ export class MathScene {
       this.fractalWheelMult = 1.0;
       return;
     }
+    if (this.mode === 'blackhole') {
+      this.bhYaw = 0.25;
+      this.bhPitch = 0.16;
+      return;
+    }
+    if (this.mode === 'turing') return;
 
     if (this.mode === 'zeta') {
       const has3D = this.params.zetaDepth3D > 0.04;
@@ -625,8 +694,132 @@ export class MathScene {
     } else if (this.mode === 'pendulum') {
       this.controls.target.set(0.2, -0.35, 0);
       this.camera.position.set(0.2, -0.35, 7.6);
+    } else if (this.mode === 'orbital') {
+      this.controls.target.set(0, 0, 0);
+      this.camera.position.set(4.8, 2.6, 5.6);
+    } else if (this.mode === 'threebody') {
+      this.controls.target.set(0, 0, 0);
+      this.camera.position.set(0.4, 1.4, 7.2);
+    } else if (this.mode === 'custom') {
+      this.controls.target.set(0, 0, 0);
+      this.camera.position.set(4.6, 3.1, 6.8);
     }
     this.controls.update();
+  }
+
+  public resampleOrbital(): void {
+    if (!this.orbitalGeo) return;
+    const pos = this.orbitalGeo.attributes.position.array as Float32Array;
+    const heat = this.orbitalGeo.attributes.aHeat.array as Float32Array;
+    sampleHydrogenOrbitalCloud(
+      this.params.orbN,
+      this.params.orbL,
+      this.params.orbM,
+      ORBITAL_COUNT,
+      pos,
+      heat
+    );
+    this.orbitalGeo.attributes.position.needsUpdate = true;
+    this.orbitalGeo.attributes.aHeat.needsUpdate = true;
+  }
+
+  public reseedTuring(): void {
+    if (!this.turingRT_A || !this.turingRT_B) return;
+    const data = new Float32Array(TURING_RES * TURING_RES * 4);
+    // Organic Fibonacci-like nuclei distribution so lush coral/labyrinth branches bloom quickly
+    const nuclei: Array<[number, number, number]> = [[0, 0, 0.032]];
+    for (let k = 0; k < 15; k++) {
+      const angle = k * 2.39996323; // Golden angle
+      const rad = 0.075 + 0.022 * Math.sqrt(k + 1) * 2.1;
+      nuclei.push([rad * Math.cos(angle), rad * Math.sin(angle), 0.014 + (k % 3) * 0.004]);
+    }
+    for (let y = 0; y < TURING_RES; y++) {
+      for (let x = 0; x < TURING_RES; x++) {
+        const idx = (y * TURING_RES + x) * 4;
+        const nx = x / TURING_RES - 0.5;
+        const ny = y / TURING_RES - 0.5;
+        let seedB = 0;
+        for (let k = 0; k < nuclei.length; k++) {
+          const [cx, cy, rr] = nuclei[k];
+          if (Math.hypot(nx - cx, ny - cy) < rr) {
+            seedB = 1;
+            break;
+          }
+        }
+        if (seedB > 0) {
+          data[idx] = 0.22 + Math.random() * 0.14;
+          data[idx + 1] = 0.72 + Math.random() * 0.24;
+        } else {
+          data[idx] = 1.0;
+          data[idx + 1] = 0.0;
+        }
+        data[idx + 3] = 1.0;
+      }
+    }
+    const seedTex = new THREE.DataTexture(data, TURING_RES, TURING_RES, THREE.RGBAFormat, THREE.FloatType);
+    seedTex.needsUpdate = true;
+
+    const copyMat = new THREE.MeshBasicMaterial({ map: seedTex });
+    const copyScene = new THREE.Scene();
+    const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), copyMat);
+    copyScene.add(quad);
+
+    const prevTarget = this.renderer.getRenderTarget();
+    this.renderer.setRenderTarget(this.turingRT_A);
+    this.renderer.render(copyScene, this.orthoCamera);
+    this.renderer.setRenderTarget(this.turingRT_B);
+    this.renderer.render(copyScene, this.orthoCamera);
+    this.renderer.setRenderTarget(prevTarget);
+
+    seedTex.dispose();
+    copyMat.dispose();
+    quad.geometry.dispose();
+
+    // Pre-warm 380 GPU PDE steps so lush coral/mitosis/labyrinth patterns bloom immediately on Frame 1
+    this.turingSteps = 0;
+    this.stepTuringGpuPasses(380, false);
+  }
+
+  public resetThreeBody(): void {
+    this.tbBodies = createThreeBodyPreset(this.params.tbPreset, this.params.tbMass3);
+    this.tbTrails = [[], [], []];
+    this.tbFlybys = 0;
+
+    // Pre-warm 280 symplectic Verlet trail samples so the iconic orbital choreography ribbon is visible immediately
+    const S = 1.85;
+    for (let step = 0; step < 280; step++) {
+      for (let s = 0; s < 5; s++) {
+        stepThreeBodyVerlet(this.tbBodies, 0.0024);
+      }
+      let comX = 0;
+      let comY = 0;
+      let comZ = 0;
+      let mSum = 0;
+      for (let i = 0; i < 3; i++) {
+        const b = this.tbBodies[i];
+        comX += b.x * b.m;
+        comY += b.y * b.m;
+        comZ += b.z * b.m;
+        mSum += b.m;
+      }
+      comX /= mSum;
+      comY /= mSum;
+      comZ /= mSum;
+      for (let i = 0; i < 3; i++) {
+        const b = this.tbBodies[i];
+        this.tbTrails[i].push([(b.x - comX) * S, (b.y - comY) * S, (b.z - comZ) * S]);
+      }
+    }
+  }
+
+  public recompileCustom(): void {
+    const rx = compileMathExpression(this.params.customX);
+    const ry = compileMathExpression(this.params.customY);
+    const rz = compileMathExpression(this.params.customZ);
+    this.customError = rx.error || ry.error || rz.error;
+    if (rx.fn) this.customFnX = rx.fn;
+    if (ry.fn) this.customFnY = ry.fn;
+    if (rz.fn) this.customFnZ = rz.fn;
   }
 
   public dropPendulumSwarm(): void {
@@ -986,7 +1179,7 @@ export class MathScene {
 
   private buildFractalScene(): void {
     this.fractalMat = new THREE.ShaderMaterial({
-      vertexShader: FRACTAL_VERT,
+      vertexShader: FULLSCREEN_VERT,
       fragmentShader: FRACTAL_FRAG,
       uniforms: {
         uResolution: { value: new THREE.Vector2(1, 1) },
@@ -996,6 +1189,7 @@ export class MathScene {
         uTime: { value: 0 },
         uMode: { value: 0 },
         uMaxIter: { value: 140 },
+        uTheme: { value: 0 },
       },
       depthTest: false,
       depthWrite: false,
@@ -1219,6 +1413,154 @@ export class MathScene {
     this.pendulumGroup.add(new THREE.Points(this.pendHeroJointGeo, createParticleMaterial(145.0, 0.98, 0)));
 
     this.dropPendulumSwarm();
+  }
+
+  private buildOrbitalScene(): void {
+    this.orbitalGroup.add(createAxisLines(3.4, true));
+    this.orbitalGeo = new THREE.BufferGeometry();
+    const pos = new THREE.BufferAttribute(new Float32Array(ORBITAL_COUNT * 3), 3);
+    pos.setUsage(THREE.DynamicDrawUsage);
+    const heat = new THREE.BufferAttribute(new Float32Array(ORBITAL_COUNT), 1);
+    heat.setUsage(THREE.DynamicDrawUsage);
+    this.orbitalGeo.setAttribute('position', pos);
+    this.orbitalGeo.setAttribute('aHeat', heat);
+    this.orbitalGroup.add(new THREE.Points(this.orbitalGeo, createParticleMaterial(24.0, 0.24, 0)));
+    this.resampleOrbital();
+  }
+
+  private buildTuringScene(): void {
+    const rtOpts: THREE.RenderTargetOptions = {
+      type: THREE.HalfFloatType,
+      format: THREE.RGBAFormat,
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+      wrapS: THREE.RepeatWrapping,
+      wrapT: THREE.RepeatWrapping,
+      depthBuffer: false,
+      stencilBuffer: false,
+    };
+    this.turingRT_A = new THREE.WebGLRenderTarget(TURING_RES, TURING_RES, rtOpts);
+    this.turingRT_B = new THREE.WebGLRenderTarget(TURING_RES, TURING_RES, rtOpts);
+
+    this.turingSimMat = new THREE.ShaderMaterial({
+      vertexShader: FULLSCREEN_VERT,
+      fragmentShader: TURING_SIM_FRAG,
+      uniforms: {
+        uPrev: { value: null },
+        uTexel: { value: new THREE.Vector2(1 / TURING_RES, 1 / TURING_RES) },
+        uFeed: { value: this.params.turingFeed },
+        uKill: { value: this.params.turingKill },
+        uBrushPos: { value: new THREE.Vector2(0.5, 0.5) },
+        uBrushActive: { value: 0 },
+        uBrushRadius: { value: this.params.turingBrush },
+      },
+      depthTest: false,
+      depthWrite: false,
+    });
+    this.turingSimScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.turingSimMat));
+
+    this.turingRenderMat = new THREE.ShaderMaterial({
+      vertexShader: FULLSCREEN_VERT,
+      fragmentShader: TURING_RENDER_FRAG,
+      uniforms: {
+        uField: { value: this.turingRT_A.texture },
+        uTexel: { value: new THREE.Vector2(1 / TURING_RES, 1 / TURING_RES) },
+        uPulse: { value: 0 },
+        uTheme: { value: 0 },
+      },
+      depthTest: false,
+      depthWrite: false,
+    });
+    this.turingDisplayScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.turingRenderMat));
+  }
+
+  private buildThreeBodyScene(): void {
+    this.threeBodyGroup.add(createAxisLines(3.6, true));
+    const starColors = [0x00f2fe, 0xff2a85, 0xfacc15];
+    for (let i = 0; i < 3; i++) {
+      const geo = new THREE.BufferGeometry();
+      const pAttr = new THREE.BufferAttribute(new Float32Array(TB_TRAIL_LEN * 3), 3);
+      pAttr.setUsage(THREE.DynamicDrawUsage);
+      geo.setAttribute('position', pAttr);
+      geo.setDrawRange(0, 0);
+      this.tbTrailGeos.push(geo);
+      this.threeBodyGroup.add(
+        new THREE.Line(
+          geo,
+          new THREE.LineBasicMaterial({
+            color: starColors[i],
+            transparent: true,
+            opacity: 0.88,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          })
+        )
+      );
+    }
+
+    this.tbStarGeo = new THREE.BufferGeometry();
+    this.tbStarGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
+    this.tbStarGeo.setAttribute('aHeat', new THREE.BufferAttribute(new Float32Array([0.55, 0.86, 0.98]), 1));
+    this.threeBodyGroup.add(new THREE.Points(this.tbStarGeo, createParticleMaterial(210.0, 0.98, 0)));
+    this.resetThreeBody();
+  }
+
+  private buildBlackHoleScene(): void {
+    this.blackHoleMat = new THREE.ShaderMaterial({
+      vertexShader: FULLSCREEN_VERT,
+      fragmentShader: BLACKHOLE_FRAG,
+      uniforms: {
+        uResolution: { value: new THREE.Vector2(1, 1) },
+        uTime: { value: 0 },
+        uYaw: { value: this.bhYaw },
+        uPitch: { value: this.bhPitch },
+        uMass: { value: this.params.bhMass },
+        uDiskGlow: { value: this.params.bhDiskGlow },
+        uTilt: { value: this.params.bhTilt },
+        uPulse: { value: 0 },
+        uTheme: { value: 0 },
+      },
+      depthTest: false,
+      depthWrite: false,
+    });
+    this.blackHoleScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.blackHoleMat));
+  }
+
+  private buildCustomScene(): void {
+    this.customGroup.add(createAxisLines(3.6, true));
+    this.customLineGeo = new THREE.BufferGeometry();
+    const pos = new THREE.BufferAttribute(new Float32Array(CUSTOM_SEGMENTS * 3), 3);
+    pos.setUsage(THREE.DynamicDrawUsage);
+    const col = new THREE.BufferAttribute(new Float32Array(CUSTOM_SEGMENTS * 3), 3);
+    col.setUsage(THREE.DynamicDrawUsage);
+    this.customLineGeo.setAttribute('position', pos);
+    this.customLineGeo.setAttribute('color', col);
+    this.customGroup.add(
+      new THREE.Line(
+        this.customLineGeo,
+        new THREE.LineBasicMaterial({
+          vertexColors: true,
+          transparent: true,
+          opacity: 0.94,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      )
+    );
+
+    this.customGlowGeo = new THREE.BufferGeometry();
+    const gPos = new THREE.BufferAttribute(new Float32Array(CUSTOM_SEGMENTS * 3), 3);
+    gPos.setUsage(THREE.DynamicDrawUsage);
+    const gHeat = new THREE.BufferAttribute(new Float32Array(CUSTOM_SEGMENTS), 1);
+    gHeat.setUsage(THREE.DynamicDrawUsage);
+    this.customGlowGeo.setAttribute('position', gPos);
+    this.customGlowGeo.setAttribute('aHeat', gHeat);
+    this.customGroup.add(new THREE.Points(this.customGlowGeo, createParticleMaterial(44.0, 0.24, 0)));
+
+    this.customCometGeo = new THREE.BufferGeometry();
+    this.customCometGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
+    this.customCometGeo.setAttribute('aHeat', new THREE.BufferAttribute(new Float32Array([0.98, 0.78, 0.55]), 1));
+    this.customGroup.add(new THREE.Points(this.customCometGeo, createParticleMaterial(165.0, 0.96, 0)));
   }
 
   private buildRipplePool(): void {
@@ -2570,6 +2912,253 @@ export class MathScene {
     };
   }
 
+  // --- 13. QUANTUM HYDROGEN ATOM ORBITALS (32,000 MCMC SAMPLES) ---
+  private stepOrbital(dt: number): { status: string; formula: string } {
+    const { paused, speed, orbN, orbL, orbM, orbAutoOrbit } = this.params;
+    if (!paused) {
+      this.orbitalPhaseClock += dt * speed;
+      if (orbAutoOrbit && !this.isUserDragging) {
+        this.orbitalGroup.rotation.y += dt * 0.22 * speed;
+        this.orbitalGroup.rotation.x = Math.sin(this.orbitalPhaseClock * 0.28) * 0.22;
+      }
+    }
+
+    const subshells = ['s', 'p', 'd', 'f', 'g'];
+    const sub = subshells[orbL] ?? 'g';
+    this.audio.modulate(0.28 + orbN * 0.1 + this.micPulse * 0.3, 0.35 + orbL * 0.14);
+
+    const ko = this.lang === 'ko';
+    return {
+      status: ko
+        ? `32,000 전자 확률 구름 · ${orbN}${sub} 오비탈 (n=${orbN}, l=${orbL}, m=${orbM})`
+        : `32,000 Electron Cloud · ${orbN}${sub} Orbital (n=${orbN}, l=${orbL}, m=${orbM})`,
+      formula: `ψ(${orbN}, ${orbL}, ${orbM})  |  ${ko ? '에너지 준위' : 'Energy'} E(${orbN}) = −${(13.6 / (orbN * orbN)).toFixed(2)} eV`,
+    };
+  }
+
+  // --- 14. GRAY-SCOTT TURING REACTION-DIFFUSION (GPU PING-PONG FBO) ---
+  private stepTuringGpuPasses(passes: number, allowBrush: boolean): void {
+    const prevTarget = this.renderer.getRenderTarget();
+    this.turingSimMat.uniforms.uFeed.value = this.params.turingFeed;
+    this.turingSimMat.uniforms.uKill.value = this.params.turingKill;
+    this.turingSimMat.uniforms.uBrushRadius.value = this.params.turingBrush;
+    this.turingSimMat.uniforms.uBrushPos.value.copy(this.turingBrushUv);
+
+    for (let i = 0; i < passes; i++) {
+      this.turingSimMat.uniforms.uPrev.value = this.turingRT_A.texture;
+      this.turingSimMat.uniforms.uBrushActive.value = allowBrush && this.turingBrushActive && i === 0 ? 1.0 : 0.0;
+      this.renderer.setRenderTarget(this.turingRT_B);
+      this.renderer.render(this.turingSimScene, this.orthoCamera);
+      // Swap ping-pong buffers
+      const tmp = this.turingRT_A;
+      this.turingRT_A = this.turingRT_B;
+      this.turingRT_B = tmp;
+      this.turingSteps++;
+    }
+
+    this.renderer.setRenderTarget(prevTarget);
+    this.turingRenderMat.uniforms.uField.value = this.turingRT_A.texture;
+    this.turingRenderMat.uniforms.uPulse.value = this.micPulse;
+  }
+
+  private stepTuring(): { status: string; formula: string } {
+    const { paused, speed, turingFeed, turingKill } = this.params;
+    if (!paused) {
+      const passes = Math.max(2, Math.min(14, Math.round(7 * speed)));
+      this.stepTuringGpuPasses(passes, true);
+    }
+    this.audio.modulate(0.25 + turingFeed * 7.0, 0.3 + turingKill * 5.0);
+
+    const ko = this.lang === 'ko';
+    return {
+      status: ko
+        ? `GPU FBO 512² · F=${turingFeed.toFixed(4)} · k=${turingKill.toFixed(4)} · Step ${this.turingSteps}`
+        : `GPU FBO 512² · F=${turingFeed.toFixed(4)} · k=${turingKill.toFixed(4)} · Step ${this.turingSteps}`,
+      formula: `D_u = 1.0, D_v = 0.5, F = ${turingFeed.toFixed(4)}, k = ${turingKill.toFixed(4)}  (${ko ? '드래그하여 그리기' : 'Drag to paint'})`,
+    };
+  }
+
+  // --- 15. THREE-BODY GRAVITATIONAL CHAOS ---
+  private stepThreeBody(dt: number): { status: string; formula: string } {
+    const { paused, speed, tbPreset, tbMass3, tbAutoOrbit } = this.params;
+    const S = 1.85;
+
+    if (!paused) {
+      const substeps = 10;
+      const h = (Math.min(0.032, dt) * 1.15 * speed) / substeps;
+      for (let s = 0; s < substeps; s++) {
+        stepThreeBodyVerlet(this.tbBodies, h);
+      }
+
+      // Compute center-of-mass to keep orbiting stars gracefully framed
+      let comX = 0;
+      let comY = 0;
+      let comZ = 0;
+      let mSum = 0;
+      for (let i = 0; i < 3; i++) {
+        const b = this.tbBodies[i];
+        comX += b.x * b.m;
+        comY += b.y * b.m;
+        comZ += b.z * b.m;
+        mSum += b.m;
+      }
+      comX /= mSum;
+      comY /= mSum;
+      comZ /= mSum;
+
+      let minDist = 1e6;
+      let maxSpeed = 0;
+      for (let i = 0; i < 3; i++) {
+        const b = this.tbBodies[i];
+        const px = (b.x - comX) * S;
+        const py = (b.y - comY) * S;
+        const pz = (b.z - comZ) * S;
+        this.tbTrails[i].push([px, py, pz]);
+        if (this.tbTrails[i].length > TB_TRAIL_LEN) this.tbTrails[i].shift();
+        maxSpeed = Math.max(maxSpeed, Math.hypot(b.vx, b.vy, b.vz));
+        for (let j = i + 1; j < 3; j++) {
+          const d = Math.hypot(b.x - this.tbBodies[j].x, b.y - this.tbBodies[j].y, b.z - this.tbBodies[j].z);
+          if (d < minDist) minDist = d;
+        }
+      }
+
+      // Trigger gravitational flyby ripple + harmonic chime!
+      if (minDist < 0.38 && this.elapsed - this.tbLastFlybyTime > 0.35) {
+        this.tbLastFlybyTime = this.elapsed;
+        this.tbFlybys++;
+        this.audio.triggerNote(Math.min(0.95, 0.22 + (1 - minDist) * 0.65), 0.78, 0, this.tbFlybys % 2 === 0);
+      }
+      this.audio.modulate(Math.min(1, maxSpeed / 2.8), Math.min(1, 0.45 / Math.max(0.25, minDist)));
+
+      if (tbAutoOrbit && !this.isUserDragging) {
+        const offset = this.camera.position.clone().sub(this.controls.target);
+        offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), dt * 0.14 * speed);
+        this.camera.position.copy(this.controls.target).add(offset);
+      }
+    }
+
+    const starPos = this.tbStarGeo.attributes.position.array as Float32Array;
+    for (let i = 0; i < 3; i++) {
+      const tr = this.tbTrails[i];
+      const arr = this.tbTrailGeos[i].attributes.position.array as Float32Array;
+      for (let k = 0; k < tr.length; k++) {
+        arr[k * 3] = tr[k][0];
+        arr[k * 3 + 1] = tr[k][1];
+        arr[k * 3 + 2] = tr[k][2];
+      }
+      this.tbTrailGeos[i].setDrawRange(0, tr.length);
+      this.tbTrailGeos[i].attributes.position.needsUpdate = true;
+
+      if (tr.length > 0) {
+        const last = tr[tr.length - 1];
+        starPos[i * 3] = last[0];
+        starPos[i * 3 + 1] = last[1];
+        starPos[i * 3 + 2] = last[2];
+      }
+    }
+    this.tbStarGeo.attributes.position.needsUpdate = true;
+
+    const ko = this.lang === 'ko';
+    return {
+      status: ko
+        ? `3체 중력 궤도 (${tbPreset}) · m₃ = ${tbMass3.toFixed(2)} · 근접 통과: ${this.tbFlybys}`
+        : `Three-Body (${tbPreset}) · m₃ = ${tbMass3.toFixed(2)} · Flybys: ${this.tbFlybys}`,
+      formula: `m₁ = 1.00, m₂ = 1.00, m₃ = ${tbMass3.toFixed(2)}  |  Symplectic Velocity-Verlet`,
+    };
+  }
+
+  // --- 16. SCHWARZSCHILD BLACK HOLE GRAVITATIONAL LENSING ---
+  private stepBlackHole(dt: number): { status: string; formula: string } {
+    const { paused, speed, bhMass, bhDiskGlow, bhTilt, bhAutoOrbit } = this.params;
+    if (!paused && bhAutoOrbit && !this.bhDragActive) {
+      this.bhYaw += dt * 0.18 * speed;
+    }
+
+    this.blackHoleMat.uniforms.uResolution.value.set(this.width, this.height);
+    this.blackHoleMat.uniforms.uTime.value = this.elapsed * (paused ? 0 : speed);
+    this.blackHoleMat.uniforms.uYaw.value = this.bhYaw;
+    this.blackHoleMat.uniforms.uPitch.value = this.bhPitch;
+    this.blackHoleMat.uniforms.uMass.value = bhMass;
+    this.blackHoleMat.uniforms.uDiskGlow.value = bhDiskGlow + this.micPulse * 0.55;
+    this.blackHoleMat.uniforms.uTilt.value = bhTilt;
+    this.blackHoleMat.uniforms.uPulse.value = this.micPulse;
+
+    this.audio.modulate(0.32 + bhMass * 0.25 + this.micPulse * 0.35, 0.45 + Math.abs(bhTilt) * 0.35);
+
+    const ko = this.lang === 'ko';
+    return {
+      status: ko
+        ? `슈바르츠실트 레이마칭 · r_s = ${bhMass.toFixed(2)} · 광자구 = ${(bhMass * 1.5).toFixed(2)}`
+        : `Schwarzschild Raymarch · r_s = ${bhMass.toFixed(2)} · Photon Sphere = ${(bhMass * 1.5).toFixed(2)}`,
+      formula: `r_s = 2GM/c² = ${bhMass.toFixed(2)}  |  r_photon = 1.5 r_s = ${(bhMass * 1.5).toFixed(2)}`,
+    };
+  }
+
+  // --- 17. CUSTOM PARAMETRIC FORMULA SANDBOX ---
+  private stepCustom(dt: number): { status: string; formula: string } {
+    const { paused, speed, customA, customB, customAutoOrbit } = this.params;
+    if (!paused) {
+      this.customCometT += dt * 0.85 * speed;
+      if (customAutoOrbit && !this.isUserDragging) {
+        const offset = this.camera.position.clone().sub(this.controls.target);
+        offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), dt * 0.18 * speed);
+        this.camera.position.copy(this.controls.target).add(offset);
+      }
+    }
+
+    const pos = this.customLineGeo.attributes.position.array as Float32Array;
+    const col = this.customLineGeo.attributes.color.array as Float32Array;
+    const gPos = this.customGlowGeo.attributes.position.array as Float32Array;
+    const gHeat = this.customGlowGeo.attributes.aHeat.array as Float32Array;
+    const tmpCol = new THREE.Color();
+    const uTime = this.elapsed * 0.6;
+
+    for (let i = 0; i < CUSTOM_SEGMENTS; i++) {
+      const frac = i / (CUSTOM_SEGMENTS - 1);
+      const t = frac * Math.PI * 2;
+      const x = Math.max(-8, Math.min(8, this.customFnX(t, customA, customB, uTime) || 0));
+      const y = Math.max(-8, Math.min(8, this.customFnY(t, customA, customB, uTime) || 0));
+      const z = Math.max(-8, Math.min(8, this.customFnZ(t, customA, customB, uTime) || 0));
+      const i3 = i * 3;
+      pos[i3] = x;
+      pos[i3 + 1] = y;
+      pos[i3 + 2] = z;
+      gPos[i3] = x;
+      gPos[i3 + 1] = y;
+      gPos[i3 + 2] = z;
+
+      tmpCol.setHSL((0.52 + frac * 0.44) % 1, 0.95, 0.62);
+      col[i3] = tmpCol.r;
+      col[i3 + 1] = tmpCol.g;
+      col[i3 + 2] = tmpCol.b;
+      gHeat[i] = 0.25 + 0.7 * frac;
+    }
+    this.customLineGeo.attributes.position.needsUpdate = true;
+    this.customLineGeo.attributes.color.needsUpdate = true;
+    this.customGlowGeo.attributes.position.needsUpdate = true;
+    this.customGlowGeo.attributes.aHeat.needsUpdate = true;
+
+    const cArr = this.customCometGeo.attributes.position.array as Float32Array;
+    for (let k = 0; k < 3; k++) {
+      const ct = this.customCometT + (k * Math.PI * 2) / 3;
+      cArr[k * 3] = Math.max(-8, Math.min(8, this.customFnX(ct, customA, customB, uTime) || 0));
+      cArr[k * 3 + 1] = Math.max(-8, Math.min(8, this.customFnY(ct, customA, customB, uTime) || 0));
+      cArr[k * 3 + 2] = Math.max(-8, Math.min(8, this.customFnZ(ct, customA, customB, uTime) || 0));
+    }
+    this.customCometGeo.attributes.position.needsUpdate = true;
+
+    this.audio.modulate(0.32 + this.micPulse * 0.4, 0.42);
+    const ko = this.lang === 'ko';
+    return {
+      status: this.customError
+        ? `Syntax: ${this.customError}`
+        : ko
+          ? `커스텀 3D 수식 · a=${customA.toFixed(2)}, b=${customB.toFixed(2)}`
+          : `Custom 3D Curve · a=${customA.toFixed(2)}, b=${customB.toFixed(2)}`,
+      formula: `x=${this.params.customX}  |  y=${this.params.customY}  |  z=${this.params.customZ}`,
+    };
+  }
+
   private updateRipples(dt: number): void {
     for (let i = this.ripples.length - 1; i >= 0; i--) {
       const rp = this.ripples[i];
@@ -2624,29 +3213,56 @@ export class MathScene {
   }
 
   // =========================================================================
-  // FRACTAL POINTER PAN & ZOOM HANDLERS
+  // POINTER INTERACTION (FRACTAL PAN/ZOOM, TURING BRUSH, BLACK HOLE ORBIT)
   // =========================================================================
+  private updateTuringUv(e: PointerEvent): void {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const u = (e.clientX - rect.left) / Math.max(1, rect.width);
+    const v = 1.0 - (e.clientY - rect.top) / Math.max(1, rect.height);
+    this.turingBrushUv.set(Math.max(0, Math.min(1, u)), Math.max(0, Math.min(1, v)));
+  }
+
   private handlePointerDown(e: PointerEvent): void {
-    if (this.mode !== 'fractal') return;
-    this.fractalDragActive = true;
-    this.fractalLastPtrX = e.clientX;
-    this.fractalLastPtrY = e.clientY;
+    if (this.mode === 'fractal') {
+      this.fractalDragActive = true;
+      this.fractalLastPtrX = e.clientX;
+      this.fractalLastPtrY = e.clientY;
+    } else if (this.mode === 'turing') {
+      this.turingBrushActive = true;
+      this.updateTuringUv(e);
+    } else if (this.mode === 'blackhole') {
+      this.bhDragActive = true;
+      this.bhLastPtrX = e.clientX;
+      this.bhLastPtrY = e.clientY;
+    }
   }
 
   private handlePointerMove(e: PointerEvent): void {
-    if (this.mode !== 'fractal' || !this.fractalDragActive) return;
-    const dx = e.clientX - this.fractalLastPtrX;
-    const dy = e.clientY - this.fractalLastPtrY;
-    this.fractalLastPtrX = e.clientX;
-    this.fractalLastPtrY = e.clientY;
-    const totalZoom = Math.max(0.35, this.params.fractalZoom * this.fractalWheelMult);
-    const scale = (3.1 / totalZoom) / Math.max(1, this.height);
-    this.fractalPanX -= dx * scale;
-    this.fractalPanY += dy * scale;
+    if (this.mode === 'fractal' && this.fractalDragActive) {
+      const dx = e.clientX - this.fractalLastPtrX;
+      const dy = e.clientY - this.fractalLastPtrY;
+      this.fractalLastPtrX = e.clientX;
+      this.fractalLastPtrY = e.clientY;
+      const totalZoom = Math.max(0.35, this.params.fractalZoom * this.fractalWheelMult);
+      const scale = (3.1 / totalZoom) / Math.max(1, this.height);
+      this.fractalPanX -= dx * scale;
+      this.fractalPanY += dy * scale;
+    } else if (this.mode === 'turing' && this.turingBrushActive) {
+      this.updateTuringUv(e);
+    } else if (this.mode === 'blackhole' && this.bhDragActive) {
+      const dx = e.clientX - this.bhLastPtrX;
+      const dy = e.clientY - this.bhLastPtrY;
+      this.bhLastPtrX = e.clientX;
+      this.bhLastPtrY = e.clientY;
+      this.bhYaw -= dx * 0.006;
+      this.bhPitch = Math.max(-1.1, Math.min(1.1, this.bhPitch + dy * 0.006));
+    }
   }
 
   private handlePointerUp(): void {
     this.fractalDragActive = false;
+    this.turingBrushActive = false;
+    this.bhDragActive = false;
   }
 
   private handleWheel(e: WheelEvent): void {
@@ -2654,6 +3270,34 @@ export class MathScene {
     e.preventDefault();
     const factor = Math.exp(-e.deltaY * 0.0014);
     this.fractalWheelMult = Math.max(0.25, Math.min(4000, this.fractalWheelMult * factor));
+  }
+
+  // =========================================================================
+  // RENDER PASS (DIRECT OR HDR UNREAL BLOOM POSTPROCESSING)
+  // =========================================================================
+  private renderActiveFrame(): void {
+    let activeScene: THREE.Scene = this.scene;
+    let activeCam: THREE.Camera = this.camera;
+    if (this.mode === 'fractal') {
+      activeScene = this.fractalScene;
+      activeCam = this.orthoCamera;
+    } else if (this.mode === 'blackhole') {
+      activeScene = this.blackHoleScene;
+      activeCam = this.orthoCamera;
+    } else if (this.mode === 'turing') {
+      activeScene = this.turingDisplayScene;
+      activeCam = this.orthoCamera;
+    }
+
+    const effectiveBloom = this.params.bloomStrength + this.micPulse * 0.42;
+    if (effectiveBloom > 0.02) {
+      this.renderPass.scene = activeScene;
+      this.renderPass.camera = activeCam;
+      this.bloomPass.strength = Math.min(1.8, effectiveBloom);
+      this.composer.render();
+    } else {
+      this.renderer.render(activeScene, activeCam);
+    }
   }
 
   // =========================================================================
@@ -2674,12 +3318,22 @@ export class MathScene {
       this.fpsLast = now;
     }
 
+    // Read real-time Mic VJ energy and broadcast pulse to all GPU shaders
+    const mic = this.audio.getMicEnergy();
+    this.micPulse = this.micPulse * 0.8 + mic.overall * 0.2;
+    for (const mat of ACTIVE_PARTICLE_MATS) {
+      if (mat.uniforms.uPulse) mat.uniforms.uPulse.value = this.micPulse;
+    }
+
     this.hudCtx.clearRect(0, 0, this.width, this.height);
 
     let readout: { status: string; formula: string };
     if (this.mode === 'fractal') {
       readout = this.stepFractal(dt);
-      this.renderer.render(this.fractalScene, this.fractalCamera);
+    } else if (this.mode === 'blackhole') {
+      readout = this.stepBlackHole(dt);
+    } else if (this.mode === 'turing') {
+      readout = this.stepTuring();
     } else {
       this.controls.update();
       if (this.mode === 'zeta') readout = this.stepZeta(dt);
@@ -2692,11 +3346,15 @@ export class MathScene {
       else if (this.mode === 'klein') readout = this.stepKlein(dt);
       else if (this.mode === 'lissajous') readout = this.stepLissajous(dt);
       else if (this.mode === 'superformula') readout = this.stepSuperformula(dt);
-      else readout = this.stepPendulum(dt);
+      else if (this.mode === 'pendulum') readout = this.stepPendulum(dt);
+      else if (this.mode === 'orbital') readout = this.stepOrbital(dt);
+      else if (this.mode === 'threebody') readout = this.stepThreeBody(dt);
+      else readout = this.stepCustom(dt);
 
       this.updateRipples(dt);
-      this.renderer.render(this.scene, this.camera);
     }
+
+    this.renderActiveFrame();
 
     if (this.waveCanvas) {
       this.audio.drawWaveform(this.waveCanvas);
@@ -2723,6 +3381,8 @@ export class MathScene {
     this.camera.aspect = this.width / Math.max(1, this.height);
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(this.width, this.height, false);
+    this.composer.setSize(this.width, this.height);
+    this.bloomPass.setSize(this.width, this.height);
     this.hudCanvas.width = Math.floor(this.width * dpr);
     this.hudCanvas.height = Math.floor(this.height * dpr);
     this.hudCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -2734,6 +3394,7 @@ export class MathScene {
 
   public dispose(): void {
     this.disposed = true;
+    this.stopRecording();
     cancelAnimationFrame(this.rafId);
     window.removeEventListener('resize', this.handleResize);
     const dom = this.renderer.domElement;
@@ -2749,12 +3410,18 @@ export class MathScene {
       s.traverse((obj) => {
         if ((obj as THREE.Mesh).geometry) (obj as THREE.Mesh).geometry.dispose();
         const mat = (obj as THREE.Mesh).material;
-        if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
-        else if (mat) mat.dispose();
+        if (Array.isArray(mat)) mat.forEach((m) => { ACTIVE_PARTICLE_MATS.delete(m as THREE.ShaderMaterial); m.dispose(); });
+        else if (mat) { ACTIVE_PARTICLE_MATS.delete(mat as THREE.ShaderMaterial); mat.dispose(); }
       });
     };
     disposeScene(this.scene);
     disposeScene(this.fractalScene);
+    disposeScene(this.blackHoleScene);
+    disposeScene(this.turingSimScene);
+    disposeScene(this.turingDisplayScene);
+    this.turingRT_A?.dispose();
+    this.turingRT_B?.dispose();
+    this.composer?.dispose();
     this.renderer.dispose();
     if (dom.parentNode === this.container) {
       this.container.removeChild(dom);

@@ -1,4 +1,4 @@
-import type { MusicalScale } from '../types';
+import type { MicEnergy, MusicalScale, SynthTimbre } from '../types';
 
 const SCALES: Record<MusicalScale, readonly number[]> = {
   lydian: [0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23, 24, 26, 28, 30, 31],
@@ -8,11 +8,11 @@ const SCALES: Record<MusicalScale, readonly number[]> = {
 const BASE_MIDI = 48; // C3
 
 /**
- * Pure Web Audio API generative sound engine:
+ * Pure Web Audio API generative sound engine + Mic/Audio-In VJ FFT analyzer:
  * - Procedural 3.4s stereo cosmic hall ConvolverNode reverb
  * - Dynamic low-pass filter (cutoff & Q) + reverb wet mapped to curvature & velocity
- * - Harmonic additive piano/bell voices strictly quantized to Lydian or Pentatonic scales
- * - Continuous ambient open-fifth synth drone pad
+ * - 3 harmonic synth timbres: Piano Bell, Crystal Harp, Deep Space Pad
+ * - Optional real-time Microphone FFT reactive energy extraction (Bass / Mid / Treble)
  */
 export class GenerativeAudioEngine {
   private ctx: AudioContext | null = null;
@@ -26,16 +26,26 @@ export class GenerativeAudioEngine {
   private droneGain: GainNode | null = null;
   private waveData = new Uint8Array(64);
 
+  // Mic VJ FFT input chain
+  private micStream: MediaStream | null = null;
+  private micSource: MediaStreamAudioSourceNode | null = null;
+  private micAnalyser: AnalyserNode | null = null;
+  private micFreqData = new Uint8Array(128);
+  public micEnabled = false;
+
   public enabled = false;
   public volume = 0.65;
   public scale: MusicalScale = 'lydian';
+  public timbre: SynthTimbre = 'piano';
   public currentCutoff = 920;
   public currentReverbWet = 0.34;
   private lastTriggerTime = 0;
 
   private init(): void {
     if (this.ctx) return;
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     const ctx = new AudioCtx();
     this.ctx = ctx;
 
@@ -128,6 +138,72 @@ export class GenerativeAudioEngine {
     return this.enabled;
   }
 
+  public async toggleMic(): Promise<{ active: boolean; error?: string }> {
+    if (this.micEnabled) {
+      this.stopMic();
+      return { active: false };
+    }
+    if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+      return { active: false, error: 'Mic API unavailable' };
+    }
+    try {
+      this.init();
+      if (this.ctx && this.ctx.state === 'suspended') {
+        await this.ctx.resume();
+      }
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      this.micStream = stream;
+      if (this.ctx) {
+        this.micSource = this.ctx.createMediaStreamSource(stream);
+        this.micAnalyser = this.ctx.createAnalyser();
+        this.micAnalyser.fftSize = 256;
+        this.micAnalyser.smoothingTimeConstant = 0.78;
+        this.micFreqData = new Uint8Array(this.micAnalyser.frequencyBinCount);
+        this.micSource.connect(this.micAnalyser);
+        this.micEnabled = true;
+      }
+      return { active: true };
+    } catch {
+      this.stopMic();
+      return { active: false, error: 'Mic permission denied' };
+    }
+  }
+
+  public stopMic(): void {
+    this.micEnabled = false;
+    if (this.micSource) {
+      this.micSource.disconnect();
+      this.micSource = null;
+    }
+    if (this.micStream) {
+      this.micStream.getTracks().forEach((t) => t.stop());
+      this.micStream = null;
+    }
+    this.micAnalyser = null;
+  }
+
+  public getMicEnergy(): MicEnergy {
+    if (!this.micEnabled || !this.micAnalyser) {
+      return { bass: 0, mid: 0, treble: 0, overall: 0 };
+    }
+    this.micAnalyser.getByteFrequencyData(this.micFreqData);
+    const n = this.micFreqData.length;
+    let bass = 0;
+    let mid = 0;
+    let treble = 0;
+    const bEnd = Math.floor(n * 0.14);
+    const mEnd = Math.floor(n * 0.48);
+    for (let i = 0; i < bEnd; i++) bass += this.micFreqData[i];
+    for (let i = bEnd; i < mEnd; i++) mid += this.micFreqData[i];
+    for (let i = mEnd; i < n; i++) treble += this.micFreqData[i];
+
+    bass /= Math.max(1, bEnd) * 255;
+    mid /= Math.max(1, mEnd - bEnd) * 255;
+    treble /= Math.max(1, n - mEnd) * 255;
+    const overall = Math.min(1, bass * 0.55 + mid * 0.32 + treble * 0.25);
+    return { bass, mid, treble, overall };
+  }
+
   public setVolume(v: number): void {
     this.volume = Math.max(0, Math.min(1, v));
     if (this.ctx && this.masterGain && this.enabled) {
@@ -137,6 +213,10 @@ export class GenerativeAudioEngine {
 
   public setScale(scale: MusicalScale): void {
     this.scale = scale;
+  }
+
+  public setTimbre(timbre: SynthTimbre): void {
+    this.timbre = timbre;
   }
 
   public modulate(velocityNorm: number, curvatureNorm: number): void {
@@ -168,26 +248,28 @@ export class GenerativeAudioEngine {
     const scale = SCALES[this.scale];
     const idx = Math.max(0, Math.min(scale.length - 1, Math.floor(normPitch * scale.length)));
     const midi = BASE_MIDI + scale[idx];
-    this.playPianoVoice(midi, intensity, pan, 2.8);
+    const dur = this.timbre === 'pad' ? 4.4 : this.timbre === 'harp' ? 2.2 : 2.8;
+    this.playVoice(midi, intensity, pan, dur);
 
     if (chord) {
       const fifthIdx = Math.min(scale.length - 1, idx + 2);
       const octIdx = Math.min(scale.length - 1, idx + 4);
-      this.playPianoVoice(BASE_MIDI + scale[fifthIdx], intensity * 0.52, -pan * 0.5, 3.4);
-      this.playPianoVoice(BASE_MIDI + scale[octIdx], intensity * 0.32, pan * 0.6, 3.8);
+      this.playVoice(BASE_MIDI + scale[fifthIdx], intensity * 0.52, -pan * 0.5, dur * 1.15);
+      this.playVoice(BASE_MIDI + scale[octIdx], intensity * 0.32, pan * 0.6, dur * 1.25);
     }
   }
 
-  private playPianoVoice(midi: number, intensity: number, pan: number, duration: number): void {
+  private playVoice(midi: number, intensity: number, pan: number, duration: number): void {
     if (!this.ctx || !this.lpf) return;
     const now = this.ctx.currentTime;
     const freq = 440 * Math.pow(2, (midi - 69) / 12);
 
     const voiceGain = this.ctx.createGain();
     const peak = Math.min(0.24, 0.09 + intensity * 0.14);
+    const attack = this.timbre === 'pad' ? 0.38 : this.timbre === 'harp' ? 0.006 : 0.014;
     voiceGain.gain.setValueAtTime(0.0001, now);
-    voiceGain.gain.linearRampToValueAtTime(peak, now + 0.014);
-    voiceGain.gain.exponentialRampToValueAtTime(peak * 0.35, now + 0.35);
+    voiceGain.gain.linearRampToValueAtTime(peak, now + attack);
+    voiceGain.gain.exponentialRampToValueAtTime(peak * 0.38, now + attack + 0.35);
     voiceGain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
     if (typeof this.ctx.createStereoPanner === 'function') {
@@ -199,12 +281,26 @@ export class GenerativeAudioEngine {
       voiceGain.connect(this.lpf);
     }
 
-    const partials: Array<{ mult: number; amp: number; type: OscillatorType; decay: number }> = [
-      { mult: 1.0, amp: 1.0, type: 'sine', decay: duration },
-      { mult: 2.0, amp: 0.36, type: 'sine', decay: duration * 0.65 },
-      { mult: 3.0, amp: 0.14, type: 'triangle', decay: duration * 0.42 },
-      { mult: 5.01, amp: 0.05, type: 'sine', decay: duration * 0.25 },
-    ];
+    const partials: Array<{ mult: number; amp: number; type: OscillatorType; decay: number }> =
+      this.timbre === 'harp'
+        ? [
+            { mult: 1.0, amp: 1.0, type: 'triangle', decay: duration },
+            { mult: 2.0, amp: 0.45, type: 'sine', decay: duration * 0.5 },
+            { mult: 4.0, amp: 0.22, type: 'sine', decay: duration * 0.28 },
+          ]
+        : this.timbre === 'pad'
+          ? [
+              { mult: 0.5, amp: 0.55, type: 'sine', decay: duration },
+              { mult: 1.0, amp: 0.9, type: 'sine', decay: duration },
+              { mult: 1.003, amp: 0.7, type: 'triangle', decay: duration },
+              { mult: 2.0, amp: 0.25, type: 'sine', decay: duration * 0.85 },
+            ]
+          : [
+              { mult: 1.0, amp: 1.0, type: 'sine', decay: duration },
+              { mult: 2.0, amp: 0.36, type: 'sine', decay: duration * 0.65 },
+              { mult: 3.0, amp: 0.14, type: 'triangle', decay: duration * 0.42 },
+              { mult: 5.01, amp: 0.05, type: 'sine', decay: duration * 0.25 },
+            ];
 
     for (const p of partials) {
       const osc = this.ctx.createOscillator();
@@ -228,9 +324,18 @@ export class GenerativeAudioEngine {
     ctx.clearRect(0, 0, w, h);
     ctx.beginPath();
     ctx.lineWidth = 1.4;
-    ctx.strokeStyle = this.enabled ? '#00F2FE' : 'rgba(148,163,184,0.35)';
 
-    if (this.ctx && this.enabled && this.analyser) {
+    if (this.micEnabled && this.micAnalyser) {
+      ctx.strokeStyle = '#FF2A85';
+      this.micAnalyser.getByteTimeDomainData(this.waveData);
+      const step = w / (this.waveData.length - 1);
+      for (let i = 0; i < this.waveData.length; i++) {
+        const y = (this.waveData[i] / 255) * h;
+        if (i === 0) ctx.moveTo(0, y);
+        else ctx.lineTo(i * step, y);
+      }
+    } else if (this.ctx && this.enabled && this.analyser) {
+      ctx.strokeStyle = '#00F2FE';
       this.analyser.getByteTimeDomainData(this.waveData);
       const step = w / (this.waveData.length - 1);
       for (let i = 0; i < this.waveData.length; i++) {
@@ -239,6 +344,7 @@ export class GenerativeAudioEngine {
         else ctx.lineTo(i * step, y);
       }
     } else {
+      ctx.strokeStyle = 'rgba(148,163,184,0.35)';
       ctx.moveTo(0, h * 0.5);
       ctx.lineTo(w, h * 0.5);
     }
@@ -246,6 +352,7 @@ export class GenerativeAudioEngine {
   }
 
   public dispose(): void {
+    this.stopMic();
     if (this.ctx) {
       void this.ctx.close();
       this.ctx = null;

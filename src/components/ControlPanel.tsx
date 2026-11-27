@@ -1,5 +1,7 @@
 import { useEffect, useRef } from 'react';
 import {
+  Mic,
+  MicOff,
   Pause,
   Play,
   RotateCcw,
@@ -11,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { UI_I18N, type Language } from '../i18n/translations';
+import { CUSTOM_FORMULA_PRESETS } from '../math/expressionParser';
 import {
   CHLADNI_PRESETS,
   GOLDEN_ANGLE_DEG,
@@ -18,12 +21,17 @@ import {
   LISSAJOUS_PRESETS,
   SUPERFORMULA_PRESETS,
 } from '../math/formulas';
+import { ORBITAL_PRESETS, TURING_PRESETS } from '../math/quantumAndPhysics';
+import { THEME_META } from '../three/shaders';
 import type {
+  ColorTheme,
   FormulaMode,
   FourierPreset,
   FractalType,
   MusicalScale,
   SimulatorParams,
+  SynthTimbre,
+  ThreeBodyPreset,
   ZeroEvent,
 } from '../types';
 
@@ -34,15 +42,20 @@ interface ControlPanelProps {
   zetaT: number;
   detectedZeros: ZeroEvent[];
   soundOn: boolean;
+  micOn: boolean;
+  micError: string | null;
   volume: number;
   scale: MusicalScale;
+  timbre: SynthTimbre;
   lpfHz: number;
   reverbPct: number;
   mobileOpen: boolean;
   onToggleMobile: () => void;
   onToggleSound: () => void;
+  onToggleMic: () => void;
   onChangeVolume: (v: number) => void;
   onChangeScale: (s: MusicalScale) => void;
+  onChangeTimbre: (t: SynthTimbre) => void;
   onUpdateParams: (next: Partial<SimulatorParams>) => void;
   onResetCamera: () => void;
   onJumpNextZero: () => void;
@@ -52,10 +65,15 @@ interface ControlPanelProps {
   onClearFourierTrail: () => void;
   onBurstChladni: () => void;
   onDropPendulumSwarm: () => void;
+  onResampleOrbital: () => void;
+  onReseedTuring: () => void;
+  onResetThreeBody: () => void;
   onWaveCanvasReady: (canvas: HTMLCanvasElement | null) => void;
 }
 
 const FOURIER_PRESET_IDS: FourierPreset[] = ['heart', 'star', 'infinity', 'square'];
+const THEME_IDS: ColorTheme[] = ['cyber', 'solar', 'aurora', 'arctic'];
+const THREEBODY_PRESET_IDS: ThreeBodyPreset[] = ['figure8', 'butterfly', 'lagrange', 'chaos'];
 
 export function ControlPanel({
   mode,
@@ -64,15 +82,20 @@ export function ControlPanel({
   zetaT,
   detectedZeros,
   soundOn,
+  micOn,
+  micError,
   volume,
   scale,
+  timbre,
   lpfHz,
   reverbPct,
   mobileOpen,
   onToggleMobile,
   onToggleSound,
+  onToggleMic,
   onChangeVolume,
   onChangeScale,
+  onChangeTimbre,
   onUpdateParams,
   onResetCamera,
   onJumpNextZero,
@@ -82,6 +105,9 @@ export function ControlPanel({
   onClearFourierTrail,
   onBurstChladni,
   onDropPendulumSwarm,
+  onResampleOrbital,
+  onReseedTuring,
+  onResetThreeBody,
   onWaveCanvasReady,
 }: ControlPanelProps) {
   const waveRef = useRef<HTMLCanvasElement | null>(null);
@@ -97,6 +123,13 @@ export function ControlPanel({
     Math.abs(xRatio - 1) < 0.008
       ? `π (${params.eulerX.toFixed(3)})`
       : `${xRatio.toFixed(2)}π (${params.eulerX.toFixed(2)})`;
+
+  const navHint =
+    mode === 'turing'
+      ? ui.dragPaintHint
+      : mode === 'fractal'
+        ? ui.dragPanZoom
+        : ui.dragRotateZoom;
 
   return (
     <>
@@ -114,7 +147,7 @@ export function ControlPanel({
         aria-label={ui.panelAria}
         className={`${
           mobileOpen ? 'flex' : 'hidden sm:flex'
-        } fixed top-14 sm:top-3 right-3 z-20 w-[292px] sm:w-[310px] max-h-[calc(100vh-80px)] sm:max-h-[calc(100vh-24px)] glass-panel rounded-2xl p-4 flex-col gap-3.5 overflow-y-auto thin-scroll pointer-events-auto`}
+        } fixed top-14 sm:top-3 right-3 z-20 w-[296px] sm:w-[314px] max-h-[calc(100vh-80px)] sm:max-h-[calc(100vh-24px)] glass-panel rounded-2xl p-4 flex-col gap-3.5 overflow-y-auto thin-scroll pointer-events-auto`}
       >
         {/* Header & Playback */}
         <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/10">
@@ -122,9 +155,7 @@ export function ControlPanel({
             <h1 className="text-xs font-semibold uppercase tracking-widest text-[#00F2FE]">
               Control Matrix
             </h1>
-            <p className="text-[11px] text-slate-400 mt-0.5">
-              {mode === 'fractal' ? ui.dragPanZoom : ui.dragRotateZoom}
-            </p>
+            <p className="text-[11px] text-slate-400 mt-0.5">{navHint}</p>
           </div>
           <div className="flex items-center gap-1.5">
             <button
@@ -150,14 +181,62 @@ export function ControlPanel({
           </div>
         </div>
 
-        {/* Web Audio Generative Engine Controls */}
+        {/* Visual Style: 4 Color Themes + HDR Bloom */}
+        <div className="rounded-xl bg-white/[0.025] border border-white/10 p-2.5 flex flex-col gap-2">
+          <div className="flex flex-col gap-1.5">
+            <span className="text-[11px] text-slate-400">{ui.themeLabel}</span>
+            <div className="grid grid-cols-4 gap-1">
+              {THEME_IDS.map((tid) => (
+                <button
+                  key={tid}
+                  id={`theme-${tid}`}
+                  type="button"
+                  title={ui.themeNames[tid]}
+                  onClick={() => onUpdateParams({ theme: tid })}
+                  className={`px-1.5 py-1 rounded-md text-[10px] font-medium flex items-center justify-center gap-1 cursor-pointer border transition ${
+                    params.theme === tid
+                      ? 'border-white/60 bg-white/15 text-white'
+                      : 'border-white/10 bg-white/[0.03] text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <span
+                    className="w-2 h-2 rounded-full shrink-0"
+                    style={{ background: THEME_META[tid].swatch }}
+                  />
+                  <span className="truncate">{ui.themeNames[tid]}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <div className="flex justify-between text-[11px]">
+              <span className="text-slate-400">{ui.bloomLabel}</span>
+              <span className="font-mono tabular-nums text-[#00F2FE]">
+                {params.bloomStrength <= 0.02 ? 'OFF' : params.bloomStrength.toFixed(2)}
+              </span>
+            </div>
+            <input
+              id="slider-bloom"
+              type="range"
+              min={0}
+              max={1.4}
+              step={0.05}
+              value={params.bloomStrength}
+              onChange={(e) => onUpdateParams({ bloomStrength: parseFloat(e.target.value) })}
+              className="cyber-slider"
+            />
+          </div>
+        </div>
+
+        {/* Web Audio Generative Engine + Mic VJ Controls */}
         <div className="rounded-xl bg-white/[0.03] border border-white/10 p-3 flex flex-col gap-2.5">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5">
             <button
               id="btn-sound-toggle"
               type="button"
               onClick={onToggleSound}
-              className={`glass-btn flex-1 py-2 px-3 rounded-xl text-xs font-semibold tracking-wide flex items-center justify-center gap-2 cursor-pointer ${
+              className={`glass-btn flex-1 py-1.5 px-2.5 rounded-xl text-xs font-semibold tracking-wide flex items-center justify-center gap-1.5 cursor-pointer ${
                 soundOn ? 'sound-active' : 'text-slate-200'
               }`}
             >
@@ -168,15 +247,45 @@ export function ControlPanel({
               )}
               <span>{soundOn ? ui.soundOn : ui.soundOff}</span>
             </button>
+            <button
+              id="btn-mic-toggle"
+              type="button"
+              onClick={onToggleMic}
+              className={`glass-btn py-1.5 px-2.5 rounded-xl text-xs font-medium flex items-center gap-1 cursor-pointer ${
+                micOn ? 'sound-active' : 'text-slate-300'
+              }`}
+            >
+              {micOn ? (
+                <Mic className="w-3.5 h-3.5 text-[#FF2A85] animate-pulse" />
+              ) : (
+                <MicOff className="w-3.5 h-3.5 text-slate-400" />
+              )}
+              <span>{micOn ? ui.micOn : ui.micOff}</span>
+            </button>
+          </div>
+          {micError && <p className="text-[10px] text-rose-400 -mt-1">{micError}</p>}
+
+          <div className="grid grid-cols-2 gap-1.5">
             <select
               id="select-scale"
               aria-label={ui.scaleAria}
               value={scale}
               onChange={(e) => onChangeScale(e.target.value as MusicalScale)}
-              className="glass-btn rounded-xl px-2 py-2 text-xs text-slate-200 bg-[#0B0F19] outline-none cursor-pointer"
+              className="glass-btn rounded-lg px-2 py-1.5 text-[11px] text-slate-200 bg-[#0B0F19] outline-none cursor-pointer"
             >
               <option value="lydian">Lydian</option>
               <option value="pentatonic">Pentatonic</option>
+            </select>
+            <select
+              id="select-timbre"
+              aria-label="Synth timbre"
+              value={timbre}
+              onChange={(e) => onChangeTimbre(e.target.value as SynthTimbre)}
+              className="glass-btn rounded-lg px-2 py-1.5 text-[11px] text-slate-200 bg-[#0B0F19] outline-none cursor-pointer"
+            >
+              <option value="piano">{ui.timbreLabels.piano}</option>
+              <option value="harp">{ui.timbreLabels.harp}</option>
+              <option value="pad">{ui.timbreLabels.pad}</option>
             </select>
           </div>
 
@@ -468,24 +577,10 @@ export function ControlPanel({
                 {ui.lorenzRestore}
               </button>
             </div>
-
-            <div className="flex flex-col gap-1 pt-0.5">
-              <div className="flex justify-between text-[11px] text-slate-400">
-                <span>{ui.lorenzSlow}</span>
-                <span>{ui.lorenzFast}</span>
-              </div>
-              <div
-                className="h-1.5 rounded-full w-full"
-                style={{
-                  background:
-                    'linear-gradient(90deg, #3B28CC 0%, #00B4D8 35%, #00F2FE 60%, #FF2A85 88%, #FFE5F1 100%)',
-                }}
-              />
-            </div>
           </div>
         )}
 
-        {/* 4. FOURIER EPICYCLES */}
+        {/* 4. FOURIER */}
         {mode === 'fourier' && (
           <div className="flex flex-col gap-3">
             <div className="grid grid-cols-2 gap-1.5">
@@ -549,7 +644,7 @@ export function ControlPanel({
           </div>
         )}
 
-        {/* 5. GOLDEN ANGLE PHYLLOTAXIS */}
+        {/* 5. PHYLLOTAXIS */}
         {mode === 'phyllotaxis' && (
           <div className="flex flex-col gap-3">
             <div className="flex flex-col gap-1">
@@ -769,7 +864,7 @@ export function ControlPanel({
           </div>
         )}
 
-        {/* 7. 4D HOPF FIBRATION */}
+        {/* 7. HOPF */}
         {mode === 'hopf' && (
           <div className="flex flex-col gap-3">
             <div className="flex flex-col gap-1">
@@ -838,7 +933,7 @@ export function ControlPanel({
           </div>
         )}
 
-        {/* 8. CHLADNI ACOUSTIC RESONANCE */}
+        {/* 8. CHLADNI */}
         {mode === 'chladni' && (
           <div className="flex flex-col gap-3">
             <div className="grid grid-cols-2 gap-1.5">
@@ -937,7 +1032,7 @@ export function ControlPanel({
           </div>
         )}
 
-        {/* 9. FIGURE-8 KLEIN BOTTLE */}
+        {/* 9. KLEIN BOTTLE */}
         {mode === 'klein' && (
           <div className="flex flex-col gap-3">
             <div className="grid grid-cols-2 gap-1.5">
@@ -1009,7 +1104,7 @@ export function ControlPanel({
           </div>
         )}
 
-        {/* 10. 3D LISSAJOUS KNOTS */}
+        {/* 10. LISSAJOUS */}
         {mode === 'lissajous' && (
           <div className="flex flex-col gap-3">
             <div className="grid grid-cols-2 gap-1.5">
@@ -1103,7 +1198,7 @@ export function ControlPanel({
           </div>
         )}
 
-        {/* 11. 3D GIELIS SUPERFORMULA */}
+        {/* 11. SUPERFORMULA */}
         {mode === 'superformula' && (
           <div className="flex flex-col gap-3">
             <div className="grid grid-cols-2 gap-1.5">
@@ -1138,10 +1233,7 @@ export function ControlPanel({
                 step={1}
                 value={params.superM}
                 onChange={(e) =>
-                  onUpdateParams({
-                    superM: parseInt(e.target.value, 10),
-                    superAutoMorph: false,
-                  })
+                  onUpdateParams({ superM: parseInt(e.target.value, 10), superAutoMorph: false })
                 }
                 className="cyber-slider magenta"
               />
@@ -1161,10 +1253,7 @@ export function ControlPanel({
                 step={0.05}
                 value={params.superN1}
                 onChange={(e) =>
-                  onUpdateParams({
-                    superN1: parseFloat(e.target.value),
-                    superAutoMorph: false,
-                  })
+                  onUpdateParams({ superN1: parseFloat(e.target.value), superAutoMorph: false })
                 }
                 className="cyber-slider"
               />
@@ -1184,10 +1273,7 @@ export function ControlPanel({
                 step={0.05}
                 value={params.superN23}
                 onChange={(e) =>
-                  onUpdateParams({
-                    superN23: parseFloat(e.target.value),
-                    superAutoMorph: false,
-                  })
+                  onUpdateParams({ superN23: parseFloat(e.target.value), superAutoMorph: false })
                 }
                 className="cyber-slider"
               />
@@ -1205,7 +1291,7 @@ export function ControlPanel({
           </div>
         )}
 
-        {/* 12. DOUBLE PENDULUM CHAOS SWARM */}
+        {/* 12. DOUBLE PENDULUM */}
         {mode === 'pendulum' && (
           <div className="flex flex-col gap-3">
             <div className="flex flex-col gap-1">
@@ -1287,6 +1373,399 @@ export function ControlPanel({
             >
               {ui.pendDropAgain}
             </button>
+          </div>
+        )}
+
+        {/* 13. QUANTUM HYDROGEN ORBITALS */}
+        {mode === 'orbital' && (
+          <div className="flex flex-col gap-3">
+            <div className="grid grid-cols-2 gap-1.5">
+              {ORBITAL_PRESETS.map((op) => (
+                <button
+                  key={op.tag}
+                  type="button"
+                  onClick={() => onUpdateParams({ orbN: op.n, orbL: op.l, orbM: op.m })}
+                  className={`glass-btn py-1.5 px-2 rounded-lg text-xs font-mono cursor-pointer ${
+                    params.orbN === op.n && params.orbL === op.l && params.orbM === op.m
+                      ? 'tab-active'
+                      : 'text-slate-200'
+                  }`}
+                >
+                  {op.tag} ({op.n},{op.l},{op.m})
+                </button>
+              ))}
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <div className="flex justify-between text-xs">
+                <span className="text-slate-300">{ui.orbN}</span>
+                <span className="font-mono tabular-nums text-[#00F2FE]">{params.orbN}</span>
+              </div>
+              <input
+                type="range"
+                min={1}
+                max={5}
+                step={1}
+                value={params.orbN}
+                onChange={(e) => {
+                  const n = parseInt(e.target.value, 10);
+                  const l = Math.min(n - 1, params.orbL);
+                  const m = Math.max(-l, Math.min(l, params.orbM));
+                  onUpdateParams({ orbN: n, orbL: l, orbM: m });
+                }}
+                className="cyber-slider"
+              />
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <div className="flex justify-between text-xs">
+                <span className="text-slate-300">{ui.orbL}</span>
+                <span className="font-mono tabular-nums text-[#FF2A85]">{params.orbL}</span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={Math.max(0, params.orbN - 1)}
+                step={1}
+                value={params.orbL}
+                onChange={(e) => {
+                  const l = parseInt(e.target.value, 10);
+                  const m = Math.max(-l, Math.min(l, params.orbM));
+                  onUpdateParams({ orbL: l, orbM: m });
+                }}
+                className="cyber-slider magenta"
+              />
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <div className="flex justify-between text-xs">
+                <span className="text-slate-300">{ui.orbM}</span>
+                <span className="font-mono tabular-nums text-[#38BDF8]">{params.orbM}</span>
+              </div>
+              <input
+                type="range"
+                min={-params.orbL}
+                max={params.orbL}
+                step={1}
+                value={params.orbM}
+                onChange={(e) => onUpdateParams({ orbM: parseInt(e.target.value, 10) })}
+                className="cyber-slider"
+              />
+            </div>
+
+            <div className="flex items-center justify-between gap-2">
+              <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={params.orbAutoOrbit}
+                  onChange={(e) => onUpdateParams({ orbAutoOrbit: e.target.checked })}
+                  className="accent-[#38BDF8] w-3.5 h-3.5 cursor-pointer"
+                />
+                <span>{ui.autoOrbit}</span>
+              </label>
+              <button
+                type="button"
+                onClick={onResampleOrbital}
+                className="glass-btn py-1 px-2.5 rounded-lg text-xs text-[#38BDF8] cursor-pointer"
+              >
+                {ui.orbResample}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* 14. GRAY-SCOTT TURING REACTION-DIFFUSION */}
+        {mode === 'turing' && (
+          <div className="flex flex-col gap-3">
+            <div className="grid grid-cols-2 gap-1.5">
+              {TURING_PRESETS.map((tp, idx) => (
+                <button
+                  key={tp.id}
+                  type="button"
+                  onClick={() => onUpdateParams({ turingFeed: tp.feed, turingKill: tp.kill })}
+                  className="glass-btn py-1 px-2 rounded-lg text-[11px] text-slate-200 cursor-pointer"
+                >
+                  {ui.turingPresetLabels[idx]}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <div className="flex justify-between text-xs">
+                <span className="text-slate-300">{ui.turingFeed}</span>
+                <span className="font-mono tabular-nums text-[#4ADE80]">
+                  {params.turingFeed.toFixed(4)}
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0.014}
+                max={0.075}
+                step={0.0005}
+                value={params.turingFeed}
+                onChange={(e) => onUpdateParams({ turingFeed: parseFloat(e.target.value) })}
+                className="cyber-slider"
+              />
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <div className="flex justify-between text-xs">
+                <span className="text-slate-300">{ui.turingKill}</span>
+                <span className="font-mono tabular-nums text-[#FF2A85]">
+                  {params.turingKill.toFixed(4)}
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0.045}
+                max={0.072}
+                step={0.0005}
+                value={params.turingKill}
+                onChange={(e) => onUpdateParams({ turingKill: parseFloat(e.target.value) })}
+                className="cyber-slider magenta"
+              />
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <div className="flex justify-between text-xs">
+                <span className="text-slate-300">{ui.turingBrush}</span>
+                <span className="font-mono tabular-nums text-[#00F2FE]">
+                  {(params.turingBrush * 100).toFixed(1)}%
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0.015}
+                max={0.08}
+                step={0.005}
+                value={params.turingBrush}
+                onChange={(e) => onUpdateParams({ turingBrush: parseFloat(e.target.value) })}
+                className="cyber-slider"
+              />
+            </div>
+
+            <button
+              type="button"
+              onClick={onReseedTuring}
+              className="glass-btn py-1.5 px-2.5 rounded-lg text-xs text-emerald-300 cursor-pointer"
+            >
+              {ui.turingReseed}
+            </button>
+          </div>
+        )}
+
+        {/* 15. THREE-BODY PROBLEM */}
+        {mode === 'threebody' && (
+          <div className="flex flex-col gap-3">
+            <div className="grid grid-cols-2 gap-1.5">
+              {THREEBODY_PRESET_IDS.map((pid) => (
+                <button
+                  key={pid}
+                  type="button"
+                  onClick={() => onUpdateParams({ tbPreset: pid, tbMass3: 1.0 })}
+                  className={`glass-btn py-1.5 px-2 rounded-lg text-xs cursor-pointer ${
+                    params.tbPreset === pid ? 'tab-active' : 'text-slate-300'
+                  }`}
+                >
+                  {ui.tbPresets[pid]}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <div className="flex justify-between text-xs">
+                <span className="text-slate-300">{ui.tbMass3}</span>
+                <span className="font-mono tabular-nums text-amber-300">
+                  {params.tbMass3.toFixed(2)}
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0.5}
+                max={1.6}
+                step={0.01}
+                value={params.tbMass3}
+                onChange={(e) => onUpdateParams({ tbMass3: parseFloat(e.target.value) })}
+                className="cyber-slider magenta"
+              />
+            </div>
+
+            <div className="flex items-center justify-between gap-2">
+              <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={params.tbAutoOrbit}
+                  onChange={(e) => onUpdateParams({ tbAutoOrbit: e.target.checked })}
+                  className="accent-amber-400 w-3.5 h-3.5 cursor-pointer"
+                />
+                <span>{ui.autoOrbit}</span>
+              </label>
+              <button
+                type="button"
+                onClick={onResetThreeBody}
+                className="glass-btn py-1 px-2.5 rounded-lg text-xs text-amber-300 cursor-pointer"
+              >
+                {ui.tbResetOrbit}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* 16. BLACK HOLE GRAVITATIONAL LENSING */}
+        {mode === 'blackhole' && (
+          <div className="flex flex-col gap-3">
+            <div className="flex flex-col gap-1">
+              <div className="flex justify-between text-xs">
+                <span className="text-slate-300">{ui.bhMass}</span>
+                <span className="font-mono tabular-nums text-orange-400">
+                  {params.bhMass.toFixed(2)}
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0.55}
+                max={1.75}
+                step={0.05}
+                value={params.bhMass}
+                onChange={(e) => onUpdateParams({ bhMass: parseFloat(e.target.value) })}
+                className="cyber-slider magenta"
+              />
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <div className="flex justify-between text-xs">
+                <span className="text-slate-300">{ui.bhDiskGlow}</span>
+                <span className="font-mono tabular-nums text-[#00F2FE]">
+                  {params.bhDiskGlow.toFixed(2)}
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0.4}
+                max={2.2}
+                step={0.05}
+                value={params.bhDiskGlow}
+                onChange={(e) => onUpdateParams({ bhDiskGlow: parseFloat(e.target.value) })}
+                className="cyber-slider"
+              />
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <div className="flex justify-between text-xs">
+                <span className="text-slate-300">{ui.bhTilt}</span>
+                <span className="font-mono tabular-nums text-[#00F2FE]">
+                  {Math.round((params.bhTilt * 180) / Math.PI)}°
+                </span>
+              </div>
+              <input
+                type="range"
+                min={-0.65}
+                max={0.65}
+                step={0.02}
+                value={params.bhTilt}
+                onChange={(e) => onUpdateParams({ bhTilt: parseFloat(e.target.value) })}
+                className="cyber-slider"
+              />
+            </div>
+
+            <label className="flex items-center justify-between text-xs text-slate-300 cursor-pointer">
+              <span>{ui.autoOrbit}</span>
+              <input
+                type="checkbox"
+                checked={params.bhAutoOrbit}
+                onChange={(e) => onUpdateParams({ bhAutoOrbit: e.target.checked })}
+                className="accent-orange-400 w-4 h-4 cursor-pointer"
+              />
+            </label>
+          </div>
+        )}
+
+        {/* 17. CUSTOM PARAMETRIC FORMULA SANDBOX */}
+        {mode === 'custom' && (
+          <div className="flex flex-col gap-2.5">
+            <div className="grid grid-cols-2 gap-1.5">
+              {CUSTOM_FORMULA_PRESETS.map((cp, idx) => (
+                <button
+                  key={cp.id}
+                  type="button"
+                  onClick={() =>
+                    onUpdateParams({
+                      customX: cp.x,
+                      customY: cp.y,
+                      customZ: cp.z,
+                      customA: cp.a,
+                      customB: cp.b,
+                    })
+                  }
+                  className="glass-btn py-1 px-2 rounded-lg text-[11px] text-slate-200 cursor-pointer"
+                >
+                  {ui.customPresetLabels[idx]}
+                </button>
+              ))}
+            </div>
+
+            {(['customX', 'customY', 'customZ'] as const).map((field, idx) => (
+              <label key={field} className="flex items-center gap-2 text-xs">
+                <span className="font-mono text-[#00F2FE] w-7 shrink-0">
+                  {['x(t)', 'y(t)', 'z(t)'][idx]}
+                </span>
+                <input
+                  type="text"
+                  value={params[field]}
+                  onChange={(e) => onUpdateParams({ [field]: e.target.value })}
+                  spellCheck={false}
+                  className="flex-1 bg-black/40 border border-white/15 rounded-lg px-2 py-1 font-mono text-[11px] text-white outline-none focus:border-[#00F2FE]/70 select-text"
+                />
+              </label>
+            ))}
+
+            <p className="text-[10px] text-slate-400">{ui.customHint}</p>
+
+            <div className="flex flex-col gap-1">
+              <div className="flex justify-between text-xs">
+                <span className="text-slate-300">{ui.customParamA}</span>
+                <span className="font-mono tabular-nums text-[#00F2FE]">
+                  {params.customA.toFixed(2)}
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0.2}
+                max={6.0}
+                step={0.05}
+                value={params.customA}
+                onChange={(e) => onUpdateParams({ customA: parseFloat(e.target.value) })}
+                className="cyber-slider"
+              />
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <div className="flex justify-between text-xs">
+                <span className="text-slate-300">{ui.customParamB}</span>
+                <span className="font-mono tabular-nums text-[#FF2A85]">
+                  {params.customB.toFixed(2)}
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0.2}
+                max={6.0}
+                step={0.05}
+                value={params.customB}
+                onChange={(e) => onUpdateParams({ customB: parseFloat(e.target.value) })}
+                className="cyber-slider magenta"
+              />
+            </div>
+
+            <label className="flex items-center justify-between text-xs text-slate-300 cursor-pointer">
+              <span>{ui.autoOrbit}</span>
+              <input
+                type="checkbox"
+                checked={params.customAutoOrbit}
+                onChange={(e) => onUpdateParams({ customAutoOrbit: e.target.checked })}
+                className="accent-pink-400 w-4 h-4 cursor-pointer"
+              />
+            </label>
           </div>
         )}
       </aside>
