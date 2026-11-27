@@ -10,6 +10,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
+import { UI_I18N, type Language } from '../i18n/translations';
 import { CHLADNI_PRESETS, GOLDEN_ANGLE_DEG, JULIA_PRESETS } from '../math/formulas';
 import type {
   FormulaMode,
@@ -22,6 +23,7 @@ import type {
 
 interface ControlPanelProps {
   mode: FormulaMode;
+  lang: Language;
   params: SimulatorParams;
   zetaT: number;
   detectedZeros: ZeroEvent[];
@@ -46,15 +48,11 @@ interface ControlPanelProps {
   onWaveCanvasReady: (canvas: HTMLCanvasElement | null) => void;
 }
 
-const FOURIER_PRESETS: Array<{ id: FourierPreset; label: string }> = [
-  { id: 'heart', label: '하트 ♥' },
-  { id: 'star', label: '별 ★' },
-  { id: 'infinity', label: '무한대 ∞' },
-  { id: 'square', label: '사각파 □' },
-];
+const FOURIER_PRESET_IDS: FourierPreset[] = ['heart', 'star', 'infinity', 'square'];
 
 export function ControlPanel({
   mode,
+  lang,
   params,
   zetaT,
   detectedZeros,
@@ -79,6 +77,7 @@ export function ControlPanel({
   onWaveCanvasReady,
 }: ControlPanelProps) {
   const waveRef = useRef<HTMLCanvasElement | null>(null);
+  const ui = UI_I18N[lang];
 
   useEffect(() => {
     onWaveCanvasReady(waveRef.current);
@@ -100,11 +99,11 @@ export function ControlPanel({
         className="sm:hidden fixed top-3 right-3 z-30 glass-panel px-3 py-2 rounded-xl text-xs font-medium text-[#00F2FE] flex items-center gap-1.5 pointer-events-auto cursor-pointer"
       >
         {mobileOpen ? <X className="w-3.5 h-3.5" /> : <SlidersHorizontal className="w-3.5 h-3.5" />}
-        <span>{mobileOpen ? '닫기' : '컨트롤'}</span>
+        <span>{mobileOpen ? ui.close : ui.controls}</span>
       </button>
 
       <aside
-        aria-label="시뮬레이션 제어 패널"
+        aria-label={ui.panelAria}
         className={`${
           mobileOpen ? 'flex' : 'hidden sm:flex'
         } fixed top-14 sm:top-3 right-3 z-20 w-[292px] sm:w-[310px] max-h-[calc(100vh-80px)] sm:max-h-[calc(100vh-24px)] glass-panel rounded-2xl p-4 flex-col gap-3.5 overflow-y-auto thin-scroll pointer-events-auto`}
@@ -116,7 +115,7 @@ export function ControlPanel({
               Control Matrix
             </h1>
             <p className="text-[11px] text-slate-400 mt-0.5">
-              {mode === 'fractal' ? '드래그 팬 · 스크롤 줌' : '드래그 회전 · 스크롤 줌'}
+              {mode === 'fractal' ? ui.dragPanZoom : ui.dragRotateZoom}
             </p>
           </div>
           <div className="flex items-center gap-1.5">
@@ -124,19 +123,19 @@ export function ControlPanel({
               id="btn-play-pause"
               type="button"
               onClick={() => onUpdateParams({ paused: !params.paused })}
-              title="일시정지 / 재생 (Space)"
+              title={ui.playPauseTitle}
               className="glass-btn px-2.5 py-1.5 rounded-lg text-xs font-medium text-white flex items-center gap-1 cursor-pointer"
             >
               {params.paused ? <Play className="w-3 h-3" /> : <Pause className="w-3 h-3" />}
-              <span>{params.paused ? '재생' : '일시정지'}</span>
+              <span>{params.paused ? ui.play : ui.pause}</span>
             </button>
             <button
               id="btn-reset-camera"
               type="button"
               onClick={onResetCamera}
-              title="카메라 초기화 (R)"
+              title={ui.resetCameraTitle}
               className="glass-btn p-1.5 rounded-lg text-slate-200 cursor-pointer"
-              aria-label="카메라 초기화"
+              aria-label={ui.resetCameraTitle}
             >
               <RotateCcw className="w-3.5 h-3.5" />
             </button>
@@ -159,11 +158,11 @@ export function ControlPanel({
               ) : (
                 <VolumeX className="w-3.5 h-3.5 text-slate-400" />
               )}
-              <span>{soundOn ? 'Sound ON' : 'Sound OFF'}</span>
+              <span>{soundOn ? ui.soundOn : ui.soundOff}</span>
             </button>
             <select
               id="select-scale"
-              aria-label="음계 선택"
+              aria-label={ui.scaleAria}
               value={scale}
               onChange={(e) => onChangeScale(e.target.value as MusicalScale)}
               className="glass-btn rounded-xl px-2 py-2 text-xs text-slate-200 bg-[#0B0F19] outline-none cursor-pointer"
@@ -175,7 +174,7 @@ export function ControlPanel({
 
           <div className="flex flex-col gap-1">
             <div className="flex justify-between text-xs">
-              <span className="text-slate-400">마스터 볼륨</span>
+              <span className="text-slate-400">{ui.masterVolume}</span>
               <span className="font-mono tabular-nums text-[#FF2A85]">
                 {Math.round(volume * 100)}%
               </span>
@@ -210,7 +209,7 @@ export function ControlPanel({
         {/* Common Speed Control */}
         <div className="flex flex-col gap-1">
           <div className="flex justify-between text-xs">
-            <span className="text-slate-300">시뮬레이션 속도</span>
+            <span className="text-slate-300">{ui.simSpeed}</span>
             <span className="font-mono tabular-nums text-[#00F2FE]">
               {params.speed.toFixed(2)}×
             </span>
@@ -231,7 +230,7 @@ export function ControlPanel({
           <div className="flex flex-col gap-3">
             <div className="flex flex-col gap-1">
               <div className="flex justify-between text-xs">
-                <span className="text-slate-300">허수부 t 탐색</span>
+                <span className="text-slate-300">{ui.zetaScrubT}</span>
                 <span className="font-mono tabular-nums text-[#00F2FE]">{zetaT.toFixed(2)}</span>
               </div>
               <input
@@ -247,7 +246,7 @@ export function ControlPanel({
 
             <div className="flex flex-col gap-1">
               <div className="flex justify-between text-xs">
-                <span className="text-slate-300">3D 나선 깊이 (Z = t)</span>
+                <span className="text-slate-300">{ui.zetaDepth3D}</span>
                 <span className="font-mono tabular-nums text-[#00F2FE]">
                   {params.zetaDepth3D.toFixed(2)}
                 </span>
@@ -269,7 +268,7 @@ export function ControlPanel({
                 onClick={onJumpNextZero}
                 className="glass-btn flex-1 py-1.5 px-2.5 rounded-lg text-xs text-[#00F2FE] flex items-center justify-center gap-1 cursor-pointer"
               >
-                <span>다음 영점으로 점프</span>
+                <span>{ui.zetaJumpZero}</span>
                 <SkipForward className="w-3 h-3" />
               </button>
               <button
@@ -277,13 +276,13 @@ export function ControlPanel({
                 onClick={() => onResetZeta(0)}
                 className="glass-btn py-1.5 px-2.5 rounded-lg text-xs text-slate-300 cursor-pointer"
               >
-                초기화
+                {ui.reset}
               </button>
             </div>
 
             <div className="text-[11px] font-mono text-slate-400 bg-black/25 rounded-lg px-2.5 py-2 border border-white/5 flex flex-wrap gap-1.5 min-h-[34px] items-center">
               {detectedZeros.length === 0 ? (
-                <span className="text-slate-500">비자명 영점 통과 대기 중...</span>
+                <span className="text-slate-500">{ui.zetaWaiting}</span>
               ) : (
                 detectedZeros.map((z) => (
                   <span
@@ -303,7 +302,7 @@ export function ControlPanel({
           <div className="flex flex-col gap-3">
             <div className="flex flex-col gap-1">
               <div className="flex justify-between text-xs">
-                <span className="text-slate-300">테일러 차수 (n)</span>
+                <span className="text-slate-300">{ui.eulerOrderN}</span>
                 <span className="font-mono tabular-nums text-[#FF2A85]">{params.eulerN}</span>
               </div>
               <input
@@ -319,7 +318,7 @@ export function ControlPanel({
 
             <div className="flex flex-col gap-1">
               <div className="flex justify-between text-xs">
-                <span className="text-slate-300">회전 각도 (x)</span>
+                <span className="text-slate-300">{ui.eulerAngleX}</span>
                 <span className="font-mono tabular-nums text-[#00F2FE]">{eulerXLabel}</span>
               </div>
               <input
@@ -335,7 +334,7 @@ export function ControlPanel({
 
             <div className="flex flex-col gap-1">
               <div className="flex justify-between text-xs">
-                <span className="text-slate-300">3D 차수 계단 높이</span>
+                <span className="text-slate-300">{ui.eulerHeight3D}</span>
                 <span className="font-mono tabular-nums text-[#00F2FE]">
                   {params.eulerHeight3D.toFixed(2)}
                 </span>
@@ -360,7 +359,7 @@ export function ControlPanel({
                 }}
                 className="glass-btn flex-1 py-1.5 px-2.5 rounded-lg text-xs text-[#FF2A85] cursor-pointer"
               >
-                x = π (오일러 항등식)
+                {ui.eulerPiPreset}
               </button>
               <button
                 type="button"
@@ -370,12 +369,12 @@ export function ControlPanel({
                 }}
                 className="glass-btn py-1.5 px-2.5 rounded-lg text-xs text-slate-200 cursor-pointer"
               >
-                처음부터
+                {ui.replay}
               </button>
             </div>
 
             <label className="flex items-center justify-between text-xs text-slate-300 cursor-pointer pt-0.5">
-              <span>차수 자동 순환 애니메이션</span>
+              <span>{ui.eulerAutoAnim}</span>
               <input
                 type="checkbox"
                 checked={params.eulerAutoAnim}
@@ -391,7 +390,7 @@ export function ControlPanel({
           <div className="flex flex-col gap-3">
             <div className="flex flex-col gap-1">
               <div className="flex justify-between text-xs">
-                <span className="text-slate-300">σ (Prandtl 수)</span>
+                <span className="text-slate-300">{ui.lorenzSigma}</span>
                 <span className="font-mono tabular-nums text-[#00F2FE]">
                   {params.sigma.toFixed(1)}
                 </span>
@@ -409,7 +408,7 @@ export function ControlPanel({
 
             <div className="flex flex-col gap-1">
               <div className="flex justify-between text-xs">
-                <span className="text-slate-300">ρ (Rayleigh 수)</span>
+                <span className="text-slate-300">{ui.lorenzRho}</span>
                 <span className="font-mono tabular-nums text-[#FF2A85]">
                   {params.rho.toFixed(1)}
                 </span>
@@ -427,7 +426,7 @@ export function ControlPanel({
 
             <div className="flex flex-col gap-1">
               <div className="flex justify-between text-xs">
-                <span className="text-slate-300">β (기하학적 비율)</span>
+                <span className="text-slate-300">{ui.lorenzBeta}</span>
                 <span className="font-mono tabular-nums text-[#00F2FE]">
                   {params.beta.toFixed(2)}
                 </span>
@@ -451,21 +450,21 @@ export function ControlPanel({
                   onChange={(e) => onUpdateParams({ lorenzAutoOrbit: e.target.checked })}
                   className="accent-[#00F2FE] w-3.5 h-3.5 cursor-pointer"
                 />
-                <span>자동 회전</span>
+                <span>{ui.autoOrbit}</span>
               </label>
               <button
                 type="button"
                 onClick={onResetLorenzDefaults}
                 className="glass-btn py-1 px-2.5 rounded-lg text-xs text-slate-200 cursor-pointer"
               >
-                고전 계수 복원
+                {ui.lorenzRestore}
               </button>
             </div>
 
             <div className="flex flex-col gap-1 pt-0.5">
               <div className="flex justify-between text-[11px] text-slate-400">
-                <span>저속 (바이올렛)</span>
-                <span>고속 (네온 마젠타)</span>
+                <span>{ui.lorenzSlow}</span>
+                <span>{ui.lorenzFast}</span>
               </div>
               <div
                 className="h-1.5 rounded-full w-full"
@@ -482,25 +481,25 @@ export function ControlPanel({
         {mode === 'fourier' && (
           <div className="flex flex-col gap-3">
             <div className="grid grid-cols-2 gap-1.5">
-              {FOURIER_PRESETS.map((p) => (
+              {FOURIER_PRESET_IDS.map((pid) => (
                 <button
-                  key={p.id}
+                  key={pid}
                   type="button"
-                  onClick={() => onUpdateParams({ fourierPreset: p.id })}
+                  onClick={() => onUpdateParams({ fourierPreset: pid })}
                   className={`glass-btn py-1.5 px-2 rounded-lg text-xs cursor-pointer ${
-                    params.fourierPreset === p.id ? 'tab-active' : 'text-slate-300'
+                    params.fourierPreset === pid ? 'tab-active' : 'text-slate-300'
                   }`}
                 >
-                  {p.label}
+                  {ui.fourierPresets[pid]}
                 </button>
               ))}
             </div>
 
             <div className="flex flex-col gap-1">
               <div className="flex justify-between text-xs">
-                <span className="text-slate-300">주전원 차수 (N)</span>
+                <span className="text-slate-300">{ui.fourierTerms}</span>
                 <span className="font-mono tabular-nums text-[#00F2FE]">
-                  {params.fourierTerms}개 원
+                  {ui.fourierCirclesUnit(params.fourierTerms)}
                 </span>
               </div>
               <input
@@ -516,7 +515,7 @@ export function ControlPanel({
 
             <div className="flex flex-col gap-1">
               <div className="flex justify-between text-xs">
-                <span className="text-slate-300">3D 시간 나선 깊이</span>
+                <span className="text-slate-300">{ui.fourierDepth3D}</span>
                 <span className="font-mono tabular-nums text-[#FF2A85]">
                   {params.fourierDepth3D.toFixed(2)}
                 </span>
@@ -537,7 +536,7 @@ export function ControlPanel({
               onClick={onClearFourierTrail}
               className="glass-btn py-1.5 px-2.5 rounded-lg text-xs text-slate-200 cursor-pointer"
             >
-              궤적 지우고 다시 그리기
+              {ui.fourierClear}
             </button>
           </div>
         )}
@@ -547,7 +546,7 @@ export function ControlPanel({
           <div className="flex flex-col gap-3">
             <div className="flex flex-col gap-1">
               <div className="flex justify-between text-xs">
-                <span className="text-slate-300">발산각 (θ)</span>
+                <span className="text-slate-300">{ui.phylloAngle}</span>
                 <span className="font-mono tabular-nums text-amber-400">
                   {params.phylloAngleDeg.toFixed(3)}°
                 </span>
@@ -570,7 +569,7 @@ export function ControlPanel({
 
             <div className="flex flex-col gap-1">
               <div className="flex justify-between text-xs">
-                <span className="text-slate-300">씨앗 개수 (N)</span>
+                <span className="text-slate-300">{ui.phylloCount}</span>
                 <span className="font-mono tabular-nums text-[#00F2FE]">
                   {params.phylloCount.toLocaleString()}
                 </span>
@@ -588,7 +587,7 @@ export function ControlPanel({
 
             <div className="flex flex-col gap-1">
               <div className="flex justify-between text-xs">
-                <span className="text-slate-300">3D 돔 곡률</span>
+                <span className="text-slate-300">{ui.phylloDome}</span>
                 <span className="font-mono tabular-nums text-[#FF2A85]">
                   {params.phylloDome.toFixed(2)}
                 </span>
@@ -604,21 +603,19 @@ export function ControlPanel({
               />
             </div>
 
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() =>
-                  onUpdateParams({ phylloAngleDeg: GOLDEN_ANGLE_DEG, phylloAutoSweep: false })
-                }
-                className="glass-btn flex-1 py-1.5 px-2 rounded-lg text-xs text-amber-300 flex items-center justify-center gap-1 cursor-pointer"
-              >
-                <Sparkles className="w-3 h-3" />
-                <span>137.508° 황금각 고정</span>
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() =>
+                onUpdateParams({ phylloAngleDeg: GOLDEN_ANGLE_DEG, phylloAutoSweep: false })
+              }
+              className="glass-btn py-1.5 px-2 rounded-lg text-xs text-amber-300 flex items-center justify-center gap-1 cursor-pointer"
+            >
+              <Sparkles className="w-3 h-3" />
+              <span>{ui.phylloLockGolden}</span>
+            </button>
 
             <label className="flex items-center justify-between text-xs text-slate-300 cursor-pointer">
-              <span>황금각 미세 흔들림 (상전이 관찰)</span>
+              <span>{ui.phylloAutoSweep}</span>
               <input
                 type="checkbox"
                 checked={params.phylloAutoSweep}
@@ -642,7 +639,7 @@ export function ControlPanel({
                     params.fractalType === ft ? 'tab-active' : 'text-slate-300'
                   }`}
                 >
-                  {ft === 'julia' ? '줄리아 (Julia)' : '만델브로트'}
+                  {ft === 'julia' ? ui.fractalJulia : ui.fractalMandelbrot}
                 </button>
               ))}
             </div>
@@ -650,7 +647,7 @@ export function ControlPanel({
             {params.fractalType === 'julia' && (
               <>
                 <div className="grid grid-cols-2 gap-1.5">
-                  {JULIA_PRESETS.map((jp) => (
+                  {JULIA_PRESETS.map((jp, idx) => (
                     <button
                       key={jp.name}
                       type="button"
@@ -663,7 +660,7 @@ export function ControlPanel({
                       }
                       className="glass-btn py-1 px-2 rounded-lg text-[11px] text-slate-200 cursor-pointer"
                     >
-                      {jp.name}
+                      {ui.juliaPresetNames[idx] ?? jp.name}
                     </button>
                   ))}
                 </div>
@@ -715,7 +712,7 @@ export function ControlPanel({
                 </div>
 
                 <label className="flex items-center justify-between text-xs text-slate-300 cursor-pointer">
-                  <span>실시간 복소 궤도 변형</span>
+                  <span>{ui.fractalAutoMorph}</span>
                   <input
                     type="checkbox"
                     checked={params.fractalAutoMorph}
@@ -728,7 +725,7 @@ export function ControlPanel({
 
             <div className="flex flex-col gap-1">
               <div className="flex justify-between text-xs">
-                <span className="text-slate-300">기본 줌 배율</span>
+                <span className="text-slate-300">{ui.fractalBaseZoom}</span>
                 <span className="font-mono tabular-nums text-[#00F2FE]">
                   {params.fractalZoom.toFixed(1)}×
                 </span>
@@ -746,7 +743,7 @@ export function ControlPanel({
 
             <div className="flex flex-col gap-1">
               <div className="flex justify-between text-xs">
-                <span className="text-slate-300">반복 정밀도 (Iterations)</span>
+                <span className="text-slate-300">{ui.fractalIterations}</span>
                 <span className="font-mono tabular-nums text-[#00F2FE]">
                   {params.fractalMaxIter}
                 </span>
@@ -769,9 +766,9 @@ export function ControlPanel({
           <div className="flex flex-col gap-3">
             <div className="flex flex-col gap-1">
               <div className="flex justify-between text-xs">
-                <span className="text-slate-300">파이버 밀도 (빌라소 원)</span>
+                <span className="text-slate-300">{ui.hopfDensity}</span>
                 <span className="font-mono tabular-nums text-[#A78BFA]">
-                  {params.hopfFibers}개
+                  {ui.hopfFibersUnit(params.hopfFibers)}
                 </span>
               </div>
               <input
@@ -787,7 +784,7 @@ export function ControlPanel({
 
             <div className="flex flex-col gap-1">
               <div className="flex justify-between text-xs">
-                <span className="text-slate-300">중첩 토러스 층</span>
+                <span className="text-slate-300">{ui.hopfLayers}</span>
                 <span className="font-mono tabular-nums text-[#00F2FE]">
                   {params.hopfLayers} Layers
                 </span>
@@ -805,7 +802,7 @@ export function ControlPanel({
 
             <div className="flex flex-col gap-1">
               <div className="flex justify-between text-xs">
-                <span className="text-slate-300">4D 초구 회전 속도</span>
+                <span className="text-slate-300">{ui.hopfRot4D}</span>
                 <span className="font-mono tabular-nums text-[#FF2A85]">
                   {params.hopfRot4D.toFixed(2)}
                 </span>
@@ -822,7 +819,7 @@ export function ControlPanel({
             </div>
 
             <label className="flex items-center justify-between text-xs text-slate-300 cursor-pointer">
-              <span>카메라 자동 공전</span>
+              <span>{ui.hopfAutoOrbit}</span>
               <input
                 type="checkbox"
                 checked={params.hopfAutoOrbit}
@@ -837,7 +834,7 @@ export function ControlPanel({
         {mode === 'chladni' && (
           <div className="flex flex-col gap-3">
             <div className="grid grid-cols-2 gap-1.5">
-              {CHLADNI_PRESETS.map((cp) => (
+              {CHLADNI_PRESETS.map((cp, idx) => (
                 <button
                   key={cp.label}
                   type="button"
@@ -846,14 +843,14 @@ export function ControlPanel({
                   }
                   className="glass-btn py-1 px-2 rounded-lg text-[11px] text-slate-200 cursor-pointer"
                 >
-                  {cp.label}
+                  {ui.chladniPresetLabels[idx] ?? cp.label}
                 </button>
               ))}
             </div>
 
             <div className="flex flex-col gap-1">
               <div className="flex justify-between text-xs">
-                <span className="text-slate-300">공명 차수 n</span>
+                <span className="text-slate-300">{ui.chladniModeN}</span>
                 <span className="font-mono tabular-nums text-[#00F2FE]">{params.chladniN}</span>
               </div>
               <input
@@ -874,7 +871,7 @@ export function ControlPanel({
 
             <div className="flex flex-col gap-1">
               <div className="flex justify-between text-xs">
-                <span className="text-slate-300">공명 차수 m</span>
+                <span className="text-slate-300">{ui.chladniModeM}</span>
                 <span className="font-mono tabular-nums text-[#FF2A85]">{params.chladniM}</span>
               </div>
               <input
@@ -895,7 +892,7 @@ export function ControlPanel({
 
             <div className="flex flex-col gap-1">
               <div className="flex justify-between text-xs">
-                <span className="text-slate-300">3D 정상파 진폭</span>
+                <span className="text-slate-300">{ui.chladniWave3D}</span>
                 <span className="font-mono tabular-nums text-[#2DD4BF]">
                   {params.chladniWave3D.toFixed(2)}
                 </span>
@@ -919,14 +916,14 @@ export function ControlPanel({
                   onChange={(e) => onUpdateParams({ chladniAutoCycle: e.target.checked })}
                   className="accent-[#2DD4BF] w-3.5 h-3.5 cursor-pointer"
                 />
-                <span>하모닉 자동 순환</span>
+                <span>{ui.chladniAutoCycle}</span>
               </label>
               <button
                 type="button"
                 onClick={onBurstChladni}
                 className="glass-btn py-1 px-2.5 rounded-lg text-xs text-[#2DD4BF] cursor-pointer"
               >
-                입자 재분산
+                {ui.chladniReseed}
               </button>
             </div>
           </div>

@@ -8,6 +8,7 @@ import {
   hopfFiberPoint,
   KNOWN_RIEMANN_ZEROS,
 } from '../math/formulas';
+import type { Language } from '../i18n/translations';
 import type { FormulaMode, SimulatorParams, TelemetrySnapshot, ZeroEvent } from '../types';
 
 interface ZetaPoint {
@@ -251,6 +252,7 @@ export class MathScene {
   private fractalMat!: THREE.ShaderMaterial;
 
   private mode: FormulaMode = 'zeta';
+  private lang: Language = 'en';
   private params: SimulatorParams;
   private onTelemetry: (snap: TelemetrySnapshot) => void;
   private waveCanvas: HTMLCanvasElement | null = null;
@@ -448,6 +450,10 @@ export class MathScene {
 
   public setWaveCanvas(canvas: HTMLCanvasElement | null): void {
     this.waveCanvas = canvas;
+  }
+
+  public setLanguage(lang: Language): void {
+    this.lang = lang;
   }
 
   public updateParams(next: Partial<SimulatorParams>): void {
@@ -1359,9 +1365,12 @@ export class MathScene {
 
     const curN = Math.min(eulerN, fullTerms);
     const sign = tip.y >= 0 ? '+' : '−';
+    const ko = this.lang === 'ko';
     return {
-      status: `차수 n = ${curN}/${eulerN} · 오차 |Δ| = ${distErr.toFixed(5)}`,
-      formula: `S_${curN}(${eulerX.toFixed(3)}) = ${tip.x.toFixed(5)} ${sign} ${Math.abs(tip.y).toFixed(5)}i  (오차 ${distErr.toExponential(2)})`,
+      status: ko
+        ? `차수 n = ${curN}/${eulerN} · 오차 |Δ| = ${distErr.toFixed(5)}`
+        : `Order n = ${curN}/${eulerN} · Err |Δ| = ${distErr.toFixed(5)}`,
+      formula: `S_${curN}(${eulerX.toFixed(3)}) = ${tip.x.toFixed(5)} ${sign} ${Math.abs(tip.y).toFixed(5)}i  (${ko ? '오차' : 'err'} ${distErr.toExponential(2)})`,
     };
   }
 
@@ -1509,8 +1518,11 @@ export class MathScene {
     const vy = pr.x * (rho - pr.z) - pr.y;
     const vz = pr.x * pr.y - beta * pr.z;
     const pSpd = Math.hypot(vx, vy, vz);
+    const ko = this.lang === 'ko';
     return {
-      status: `50,000 GPU Particles · |v| = ${pSpd.toFixed(1)} · 전이: ${this.lorenzLobeSwitches}`,
+      status: ko
+        ? `50,000 GPU 파티클 · |v| = ${pSpd.toFixed(1)} · 전이: ${this.lorenzLobeSwitches}`
+        : `50,000 GPU Particles · |v| = ${pSpd.toFixed(1)} · Flips: ${this.lorenzLobeSwitches}`,
       formula: `σ=${sigma.toFixed(1)}, ρ=${rho.toFixed(1)}, β=${beta.toFixed(2)}  |  Probe (${pr.x.toFixed(1)}, ${pr.y.toFixed(1)}, ${pr.z.toFixed(1)})`,
     };
   }
@@ -1618,8 +1630,11 @@ export class MathScene {
     }
 
     const phaseDeg = (((this.fourierTime * 180) / Math.PI) % 360 + 360) % 360;
+    const ko = this.lang === 'ko';
     return {
-      status: `주전원 ${activeN}개 합성 · θ = ${phaseDeg.toFixed(1)}° · 프리셋: ${fourierPreset}`,
+      status: ko
+        ? `주전원 ${activeN}개 합성 · θ = ${phaseDeg.toFixed(1)}° · 프리셋: ${fourierPreset}`
+        : `${activeN} Epicycles · θ = ${phaseDeg.toFixed(1)}° · Shape: ${fourierPreset}`,
       formula: `f(t) = (${cx.toFixed(3)}, ${cy.toFixed(3)})  |  N = ${activeN} harmonics`,
     };
   }
@@ -1674,8 +1689,11 @@ export class MathScene {
     const harmony = Math.exp(-goldenErr * 4.5);
     this.audio.modulate(0.28 + harmony * 0.45, 0.3 + Math.sin(waveR) * 0.25);
 
+    const ko = this.lang === 'ko';
     return {
-      status: `${count.toLocaleString()} Seeds · θ = ${effectiveDeg.toFixed(4)}° · 황금조화 ${(harmony * 100).toFixed(0)}%`,
+      status: ko
+        ? `${count.toLocaleString()} 씨앗 · θ = ${effectiveDeg.toFixed(4)}° · 황금조화 ${(harmony * 100).toFixed(0)}%`
+        : `${count.toLocaleString()} Seeds · θ = ${effectiveDeg.toFixed(4)}° · Harmony ${(harmony * 100).toFixed(0)}%`,
       formula: `θ = ${effectiveDeg.toFixed(5)}° (Δφ = ${goldenErr.toFixed(4)}°)  |  r_n = c√n`,
     };
   }
@@ -1821,8 +1839,11 @@ export class MathScene {
     );
 
     const deg4D = (((this.hopfRotAngle * 180) / Math.PI) % 360 + 360) % 360;
+    const ko = this.lang === 'ko';
     return {
-      status: `${activeFibers} Villarceau Fibers · ${layers} 중첩 토러스 · 4D θ=${deg4D.toFixed(0)}°`,
+      status: ko
+        ? `${activeFibers} 빌라소 파이버 · ${layers} 중첩 토러스 · 4D θ=${deg4D.toFixed(0)}°`
+        : `${activeFibers} Villarceau Fibers · ${layers} Nested Tori · 4D θ=${deg4D.toFixed(0)}°`,
       formula: `S³ → S²  |  Fibers = ${activeFibers}, Layers = ${layers}, 4D Rot = ${deg4D.toFixed(1)}°`,
     };
   }
@@ -1895,9 +1916,12 @@ export class MathScene {
     const crystalPct = (settledCount / CHLADNI_COUNT) * 100;
     this.audio.modulate(Math.max(0.15, 1 - crystalPct / 100), 0.35 + (crystalPct / 100) * 0.5);
 
+    const ko = this.lang === 'ko';
     return {
-      status: `36,000 입자 · 공명 모드 (${n}, ${m}) · 마디선 결정화 ${crystalPct.toFixed(0)}%`,
-      formula: `cos(${n}πx)cos(${m}πy) − cos(${m}πx)cos(${n}πy) = 0  |  결정화 ${crystalPct.toFixed(1)}%`,
+      status: ko
+        ? `36,000 입자 · 공명 모드 (${n}, ${m}) · 마디선 결정화 ${crystalPct.toFixed(0)}%`
+        : `36,000 Particles · Mode (${n}, ${m}) · Crystallized ${crystalPct.toFixed(0)}%`,
+      formula: `cos(${n}πx)cos(${m}πy) − cos(${m}πx)cos(${n}πy) = 0  |  ${ko ? '결정화' : 'Nodal Lock'} ${crystalPct.toFixed(1)}%`,
     };
   }
 

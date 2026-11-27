@@ -3,9 +3,22 @@ import { GenerativeAudioEngine } from './audio/GenerativeAudioEngine';
 import { ControlPanel } from './components/ControlPanel';
 import { FormulaCard } from './components/FormulaCard';
 import { TopNav } from './components/TopNav';
+import type { Language } from './i18n/translations';
 import { GOLDEN_ANGLE_DEG } from './math/formulas';
 import { MathScene } from './three/MathScene';
 import type { FormulaMode, MusicalScale, SimulatorParams, TelemetrySnapshot } from './types';
+
+const LANG_STORAGE_KEY = 'math-cosmos-lang';
+
+function getInitialLanguage(): Language {
+  try {
+    const saved = window.localStorage.getItem(LANG_STORAGE_KEY);
+    if (saved === 'ko' || saved === 'en') return saved;
+  } catch {
+    // Ignore storage access restrictions
+  }
+  return 'en';
+}
 
 const DEFAULT_PARAMS: SimulatorParams = {
   speed: 1.0,
@@ -69,6 +82,7 @@ export function App() {
   const sceneRef = useRef<MathScene | null>(null);
   const audioRef = useRef<GenerativeAudioEngine | null>(null);
 
+  const [lang, setLang] = useState<Language>(getInitialLanguage);
   const [mode, setMode] = useState<FormulaMode>('zeta');
   const [params, setParams] = useState<SimulatorParams>(DEFAULT_PARAMS);
   const [soundOn, setSoundOn] = useState(false);
@@ -97,6 +111,7 @@ export function App() {
     const mathScene = new MathScene(container, hudCanvas, audio, DEFAULT_PARAMS, (snap) => {
       setTelemetry(snap);
     });
+    mathScene.setLanguage(getInitialLanguage());
     sceneRef.current = mathScene;
 
     return () => {
@@ -105,6 +120,20 @@ export function App() {
       sceneRef.current = null;
       audioRef.current = null;
     };
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.lang = lang;
+    sceneRef.current?.setLanguage(lang);
+    try {
+      window.localStorage.setItem(LANG_STORAGE_KEY, lang);
+    } catch {
+      // Ignore storage write errors
+    }
+  }, [lang]);
+
+  const handleToggleLanguage = useCallback(() => {
+    setLang((prev) => (prev === 'en' ? 'ko' : 'en'));
   }, []);
 
   const handleSelectMode = useCallback((nextMode: FormulaMode) => {
@@ -169,7 +198,7 @@ export function App() {
     sceneRef.current?.setWaveCanvas(canvas);
   }, []);
 
-  // Keyboard shortcuts: 1-8 switch formulas, Space pause, R reset camera, M mute/unmute
+  // Keyboard shortcuts: 1-8 switch formulas, Space pause, R reset camera, M sound, L language
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -187,11 +216,13 @@ export function App() {
         handleResetCamera();
       } else if (e.key === 'm' || e.key === 'M') {
         void handleToggleSound();
+      } else if (e.key === 'l' || e.key === 'L') {
+        handleToggleLanguage();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleResetCamera, handleSelectMode, handleToggleSound]);
+  }, [handleResetCamera, handleSelectMode, handleToggleLanguage, handleToggleSound]);
 
   return (
     <main className="relative w-screen h-screen overflow-hidden bg-[#0B0F19]">
@@ -206,13 +237,16 @@ export function App() {
 
       <TopNav
         mode={mode}
+        lang={lang}
         fps={telemetry.fps}
         statusText={telemetry.statusText}
         onSelectMode={handleSelectMode}
+        onToggleLanguage={handleToggleLanguage}
       />
 
       <ControlPanel
         mode={mode}
+        lang={lang}
         params={params}
         zetaT={telemetry.zetaT}
         detectedZeros={telemetry.detectedZeros}
@@ -237,7 +271,7 @@ export function App() {
         onWaveCanvasReady={handleWaveCanvasReady}
       />
 
-      <FormulaCard mode={mode} liveFormula={telemetry.liveFormula} />
+      <FormulaCard mode={mode} lang={lang} liveFormula={telemetry.liveFormula} />
     </main>
   );
 }
