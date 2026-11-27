@@ -156,20 +156,19 @@ const FRACTAL_FRAG = /* glsl */ `
     if (!escaped) {
       // Interior deep obsidian with subtle bioluminescent orbit-trap glow
       float glow = exp(-trap * 7.5);
-      col = vec3(0.043, 0.059, 0.098) + vec3(0.0, 0.32, 0.45) * glow * 0.55;
+      col = vec3(0.043, 0.059, 0.098) + vec3(0.0, 0.42, 0.58) * glow * 0.65;
     } else {
       float norm = iter / maxIt;
-      float wave = pow(norm, 0.58) * 2.6 + uTime * 0.035;
-      col = neonPalette(wave);
-      // Enhance bright filaments right near the fractal boundary
-      float edgeBoost = smoothstep(0.0, 0.35, norm);
-      col *= (0.32 + 0.92 * edgeBoost);
-      col += vec3(0.0, 0.95, 1.0) * exp(-trap * 9.0) * 0.16;
+      float wave = pow(norm, 0.55) * 2.4 + 0.06;
+      vec3 pal = neonPalette(wave);
+      // Smoothly blend far exterior into deep obsidian #0B0F19 while blazing at fractal filaments
+      float fadeIn = smoothstep(0.015, 0.14, norm);
+      vec3 obsidian = vec3(0.043, 0.059, 0.098);
+      col = mix(obsidian, pal * (0.68 + 0.72 * smoothstep(0.05, 0.45, norm)), fadeIn);
+      col += vec3(0.0, 0.95, 1.0) * exp(-trap * 8.5) * 0.24 * fadeIn;
     }
 
-    // Subtle cinematic vignette
-    float vig = 1.0 - dot(vUv - 0.5, vUv - 0.5) * 0.55;
-    gl_FragColor = vec4(col * vig, 1.0);
+    gl_FragColor = vec4(col, 1.0);
   }
 `;
 
@@ -325,7 +324,7 @@ export class MathScene {
   private fractalPanX = 0;
   private fractalPanY = 0;
   private fractalWheelMult = 1.0;
-  private fractalOrbitAngle = 0.72;
+  private fractalOrbitAngle = 2.86;
   private fractalDragActive = false;
   private fractalLastPtrX = 0;
   private fractalLastPtrY = 0;
@@ -527,7 +526,7 @@ export class MathScene {
       this.camera.position.set(has3D ? 2.9 : 0.25, has3D ? 2.6 : 0.55, has3D ? 5.9 : 6.8);
     } else if (this.mode === 'lorenz') {
       this.controls.target.set(0, 0, 0);
-      this.camera.position.set(6.4, 3.1, 8.8);
+      this.camera.position.set(2.1, 2.0, 11.4);
     } else if (this.mode === 'fourier') {
       const has3D = this.params.fourierDepth3D > 0.05;
       this.controls.target.set(0.2, 0, 0);
@@ -772,7 +771,7 @@ export class MathScene {
     heatAttr.setUsage(THREE.DynamicDrawUsage);
     this.lorenzGeo.setAttribute('position', posAttr);
     this.lorenzGeo.setAttribute('aHeat', heatAttr);
-    this.lorenzGroup.add(new THREE.Points(this.lorenzGeo, createParticleMaterial(38.0, 0.44, 0)));
+    this.lorenzGroup.add(new THREE.Points(this.lorenzGeo, createParticleMaterial(24.0, 0.13, 0)));
 
     this.lorenzProbeLineGeo = new THREE.BufferGeometry();
     this.lorenzProbeLineGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(96 * 3), 3));
