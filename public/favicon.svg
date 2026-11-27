@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="neon" x1="8" y1="32" x2="56" y2="32" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#00F2FE" />
+      <stop offset="50%" stop-color="#7C5CFF" />
+      <stop offset="100%" stop-color="#FF2A85" />
+    </linearGradient>
+    <linearGradient id="spiral" x1="32" y1="8" x2="32" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#00F2FE" />
+      <stop offset="100%" stop-color="#FF2A85" />
+    </linearGradient>
+    <filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="1.8" result="b" />
+      <feMerge>
+        <feMergeNode in="b" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+  </defs>
+  <rect width="64" height="64" rx="15" fill="#0B0F19" />
+  <g filter="url(#glow)" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Intertwined Golden Spiral Rings -->
+    <path d="M 22 33 C 20 20 27 12 36 14 C 44 16 47 24 42 30 C 38 34 33 32 33 28" stroke="url(#spiral)" stroke-width="2.1" opacity="0.88" />
+    <path d="M 42 31 C 44 44 37 52 28 50 C 20 48 17 40 22 34 C 26 30 31 32 31 36" stroke="url(#spiral)" stroke-width="2.1" opacity="0.88" />
+    <!-- Central Infinity / Lorenz Attractor Emblem -->
+    <path d="M 32 32 C 26 22 12 22 12 32 C 12 42 26 42 32 32 C 38 22 52 22 52 32 C 52 42 38 42 32 32 Z" stroke="url(#neon)" stroke-width="3.6" />
+  </g>
+  <circle cx="32" cy="32" r="2.2" fill="#FFFFFF" opacity="0.95" />
+</svg>
