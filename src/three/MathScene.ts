@@ -6,7 +6,12 @@ import {
   computeZetaCritical,
   getFourierCoeffs,
   hopfFiberPoint,
+  kleinBottlePoint,
   KNOWN_RIEMANN_ZEROS,
+  stepDoublePendulumRK4,
+  SUPERFORMULA_PRESETS,
+  superformulaRadius,
+  type PendulumState,
 } from '../math/formulas';
 import type { Language } from '../i18n/translations';
 import type { FormulaMode, SimulatorParams, TelemetrySnapshot, ZeroEvent } from '../types';
@@ -233,6 +238,16 @@ const MAX_HOPF_FIBERS = 72;
 const HOPF_RING_SEGS = 72;
 const HOPF_BEADS_PER_FIBER = 18;
 const CHLADNI_COUNT = 36000;
+const KLEIN_U = 160;
+const KLEIN_V = 125;
+const KLEIN_COUNT = KLEIN_U * KLEIN_V;
+const KLEIN_SEAMS = 12;
+const LISS_SEGMENTS = 2400;
+const SUPER_U = 160;
+const SUPER_V = 125;
+const SUPER_COUNT = SUPER_U * SUPER_V;
+const MAX_PENDULUMS = 48;
+const PEND_TRAIL_LEN = 110;
 const MAX_RIPPLE_RINGS = 18;
 const RIPPLE_SEGMENTS = 64;
 
@@ -277,6 +292,10 @@ export class MathScene {
   private phylloGroup = new THREE.Group();
   private hopfGroup = new THREE.Group();
   private chladniGroup = new THREE.Group();
+  private kleinGroup = new THREE.Group();
+  private lissGroup = new THREE.Group();
+  private superGroup = new THREE.Group();
+  private pendulumGroup = new THREE.Group();
   private rippleGroup = new THREE.Group();
 
   // 1. Zeta buffers
@@ -349,6 +368,37 @@ export class MathScene {
   private chladniActiveN = 3;
   private chladniActiveM = 5;
 
+  // 9. Klein Bottle buffers (20,000 particles + 12 meridian seams + geodesic probe)
+  private kleinGeo!: THREE.BufferGeometry;
+  private kleinSeamLines: THREE.LineLoop[] = [];
+  private kleinProbeGeo!: THREE.BufferGeometry;
+  private kleinProbeU = 0;
+  private kleinLastFlip = 0;
+
+  // 10. 3D Lissajous Knot buffers
+  private lissLineGeo!: THREE.BufferGeometry;
+  private lissGlowGeo!: THREE.BufferGeometry;
+  private lissCometGeo!: THREE.BufferGeometry;
+  private lissPhase = 0.65;
+  private lissCometT = 0;
+  private lissLastChime = 0;
+
+  // 11. 3D Gielis Superformula buffers (20,000 particles)
+  private superGeo!: THREE.BufferGeometry;
+  private superMorphClock = 0;
+  private superLastPresetIdx = 0;
+
+  // 12. Double Pendulum Chaos Swarm buffers (48 RK4 pendulums)
+  private pendulums: PendulumState[] = [];
+  private pendTrails: Array<Array<[number, number]>> = [];
+  private pendTrailGeo!: THREE.BufferGeometry;
+  private pendBobGeo!: THREE.BufferGeometry;
+  private pendHeroArmGeo!: THREE.BufferGeometry;
+  private pendHeroJointGeo!: THREE.BufferGeometry;
+  private pendElapsed = 0;
+  private pendLastFlipTime = 0;
+  private pendHeroFlips = 0;
+
   // Pooled 3D ripples
   private ripples: RippleWave[] = [];
   private rippleMeshes: Array<{ line: THREE.LineLoop; points: THREE.Points }> = [];
@@ -400,7 +450,7 @@ export class MathScene {
       this.isUserDragging = false;
     });
 
-    // Build all 8 mathematical worlds
+    // Build all 12 mathematical worlds
     this.buildStarfield();
     this.buildZetaScene();
     this.buildEulerScene();
@@ -410,6 +460,10 @@ export class MathScene {
     this.buildFractalScene();
     this.buildHopfScene();
     this.buildChladniScene();
+    this.buildKleinScene();
+    this.buildLissajousScene();
+    this.buildSuperformulaScene();
+    this.buildPendulumScene();
     this.buildRipplePool();
 
     this.scene.add(
@@ -420,6 +474,10 @@ export class MathScene {
       this.phylloGroup,
       this.hopfGroup,
       this.chladniGroup,
+      this.kleinGroup,
+      this.lissGroup,
+      this.superGroup,
+      this.pendulumGroup,
       this.rippleGroup
     );
 
@@ -488,6 +546,9 @@ export class MathScene {
       const pitch = Math.min(0.92, 0.15 + ((this.chladniActiveN + this.chladniActiveM) / 20) * 0.72);
       this.audio.triggerNote(pitch, 0.75, 0, true);
     }
+    if (next.pendAngleDeg !== undefined || next.pendSwarmCount !== undefined) {
+      this.dropPendulumSwarm();
+    }
   }
 
   public setMode(mode: FormulaMode): void {
@@ -499,6 +560,10 @@ export class MathScene {
     this.phylloGroup.visible = mode === 'phyllotaxis';
     this.hopfGroup.visible = mode === 'hopf';
     this.chladniGroup.visible = mode === 'chladni';
+    this.kleinGroup.visible = mode === 'klein';
+    this.lissGroup.visible = mode === 'lissajous';
+    this.superGroup.visible = mode === 'superformula';
+    this.pendulumGroup.visible = mode === 'pendulum';
     this.controls.enabled = mode !== 'fractal';
     this.ripples = [];
 
@@ -510,6 +575,8 @@ export class MathScene {
       this.fourierTime = 0;
     } else if (mode === 'chladni') {
       this.burstChladniParticles(0.32);
+    } else if (mode === 'pendulum') {
+      this.dropPendulumSwarm();
     }
     this.resetCamera();
   }
@@ -546,8 +613,39 @@ export class MathScene {
     } else if (this.mode === 'chladni') {
       this.controls.target.set(0, 0, 0);
       this.camera.position.set(0.0, 5.2, 4.9);
+    } else if (this.mode === 'klein') {
+      this.controls.target.set(0, 0, 0);
+      this.camera.position.set(4.9, 3.3, 6.2);
+    } else if (this.mode === 'lissajous') {
+      this.controls.target.set(0, 0, 0);
+      this.camera.position.set(4.2, 2.8, 6.6);
+    } else if (this.mode === 'superformula') {
+      this.controls.target.set(0, 0, 0);
+      this.camera.position.set(3.8, 2.4, 5.6);
+    } else if (this.mode === 'pendulum') {
+      this.controls.target.set(0.2, -0.35, 0);
+      this.camera.position.set(0.2, -0.35, 7.6);
     }
     this.controls.update();
+  }
+
+  public dropPendulumSwarm(): void {
+    const baseRad = (this.params.pendAngleDeg * Math.PI) / 180;
+    this.pendulums = [];
+    this.pendTrails = [];
+    for (let i = 0; i < MAX_PENDULUMS; i++) {
+      // Microscopic 0.0005 rad separation demonstrates pure Butterfly Effect!
+      const eps = (i - MAX_PENDULUMS * 0.5) * 0.0005;
+      this.pendulums.push({
+        th1: baseRad + eps,
+        th2: baseRad * 0.92 - eps * 0.5,
+        w1: 0,
+        w2: 0,
+      });
+      this.pendTrails.push([]);
+    }
+    this.pendElapsed = 0;
+    this.pendHeroFlips = 0;
   }
 
   public resetZeta(startT = 0): void {
@@ -974,6 +1072,153 @@ export class MathScene {
     this.chladniGeo.setAttribute('position', posAttr);
     this.chladniGeo.setAttribute('aHeat', heatAttr);
     this.chladniGroup.add(new THREE.Points(this.chladniGeo, createParticleMaterial(34.0, 0.56, 0)));
+  }
+
+  private buildKleinScene(): void {
+    this.kleinGeo = new THREE.BufferGeometry();
+    const pos = new THREE.BufferAttribute(new Float32Array(KLEIN_COUNT * 3), 3);
+    pos.setUsage(THREE.DynamicDrawUsage);
+    const heat = new THREE.BufferAttribute(new Float32Array(KLEIN_COUNT), 1);
+    heat.setUsage(THREE.DynamicDrawUsage);
+    this.kleinGeo.setAttribute('position', pos);
+    this.kleinGeo.setAttribute('aHeat', heat);
+    this.kleinGroup.add(new THREE.Points(this.kleinGeo, createParticleMaterial(22.0, 0.24, 0)));
+
+    for (let s = 0; s < KLEIN_SEAMS; s++) {
+      const geo = new THREE.BufferGeometry();
+      const sPos = new THREE.BufferAttribute(new Float32Array(96 * 3), 3);
+      sPos.setUsage(THREE.DynamicDrawUsage);
+      geo.setAttribute('position', sPos);
+      const line = new THREE.LineLoop(
+        geo,
+        new THREE.LineBasicMaterial({
+          color: s % 2 === 0 ? 0x00f2fe : 0xc084fc,
+          transparent: true,
+          opacity: 0.34,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      );
+      this.kleinSeamLines.push(line);
+      this.kleinGroup.add(line);
+    }
+
+    // Geodesic traveler beacon traversing both sides of the single-sided surface
+    this.kleinProbeGeo = new THREE.BufferGeometry();
+    this.kleinProbeGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3), 3));
+    this.kleinProbeGeo.setAttribute('aHeat', new THREE.BufferAttribute(new Float32Array([0.98]), 1));
+    this.kleinGroup.add(new THREE.Points(this.kleinProbeGeo, createParticleMaterial(165.0, 0.98, 0)));
+  }
+
+  private buildLissajousScene(): void {
+    this.lissGroup.add(createAxisLines(3.2, true));
+
+    this.lissLineGeo = new THREE.BufferGeometry();
+    const pos = new THREE.BufferAttribute(new Float32Array(LISS_SEGMENTS * 3), 3);
+    pos.setUsage(THREE.DynamicDrawUsage);
+    const col = new THREE.BufferAttribute(new Float32Array(LISS_SEGMENTS * 3), 3);
+    col.setUsage(THREE.DynamicDrawUsage);
+    this.lissLineGeo.setAttribute('position', pos);
+    this.lissLineGeo.setAttribute('color', col);
+    this.lissGroup.add(
+      new THREE.LineLoop(
+        this.lissLineGeo,
+        new THREE.LineBasicMaterial({
+          vertexColors: true,
+          transparent: true,
+          opacity: 0.94,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      )
+    );
+
+    this.lissGlowGeo = new THREE.BufferGeometry();
+    const gPos = new THREE.BufferAttribute(new Float32Array(LISS_SEGMENTS * 3), 3);
+    gPos.setUsage(THREE.DynamicDrawUsage);
+    const gHeat = new THREE.BufferAttribute(new Float32Array(LISS_SEGMENTS), 1);
+    gHeat.setUsage(THREE.DynamicDrawUsage);
+    this.lissGlowGeo.setAttribute('position', gPos);
+    this.lissGlowGeo.setAttribute('aHeat', gHeat);
+    this.lissGroup.add(new THREE.Points(this.lissGlowGeo, createParticleMaterial(44.0, 0.22, 0)));
+
+    // 3 phase-locked comet beacons racing around the 3D harmonic knot
+    this.lissCometGeo = new THREE.BufferGeometry();
+    this.lissCometGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
+    this.lissCometGeo.setAttribute('aHeat', new THREE.BufferAttribute(new Float32Array([0.98, 0.84, 0.56]), 1));
+    this.lissGroup.add(new THREE.Points(this.lissCometGeo, createParticleMaterial(175.0, 0.96, 0)));
+  }
+
+  private buildSuperformulaScene(): void {
+    this.superGeo = new THREE.BufferGeometry();
+    const pos = new THREE.BufferAttribute(new Float32Array(SUPER_COUNT * 3), 3);
+    pos.setUsage(THREE.DynamicDrawUsage);
+    const heat = new THREE.BufferAttribute(new Float32Array(SUPER_COUNT), 1);
+    heat.setUsage(THREE.DynamicDrawUsage);
+    this.superGeo.setAttribute('position', pos);
+    this.superGeo.setAttribute('aHeat', heat);
+    this.superGroup.add(new THREE.Points(this.superGeo, createParticleMaterial(24.0, 0.28, 0)));
+  }
+
+  private buildPendulumScene(): void {
+    // Reference circle of max reach (L1 + L2 = 2.5 units)
+    this.pendulumGroup.add(createCircleLine(2.5, 0x3f8cb8, 0.14, 96));
+
+    // Pre-allocated line segments for up to 48 diverging chaos trails
+    const maxSegs = MAX_PENDULUMS * (PEND_TRAIL_LEN - 1) * 2;
+    this.pendTrailGeo = new THREE.BufferGeometry();
+    const tPos = new THREE.BufferAttribute(new Float32Array(maxSegs * 3), 3);
+    tPos.setUsage(THREE.DynamicDrawUsage);
+    const tCol = new THREE.BufferAttribute(new Float32Array(maxSegs * 3), 3);
+    tCol.setUsage(THREE.DynamicDrawUsage);
+    this.pendTrailGeo.setAttribute('position', tPos);
+    this.pendTrailGeo.setAttribute('color', tCol);
+    this.pendTrailGeo.setDrawRange(0, 0);
+    this.pendulumGroup.add(
+      new THREE.LineSegments(
+        this.pendTrailGeo,
+        new THREE.LineBasicMaterial({
+          vertexColors: true,
+          transparent: true,
+          opacity: 0.88,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      )
+    );
+
+    // 48 glowing bob tip beads
+    this.pendBobGeo = new THREE.BufferGeometry();
+    const bPos = new THREE.BufferAttribute(new Float32Array(MAX_PENDULUMS * 3), 3);
+    bPos.setUsage(THREE.DynamicDrawUsage);
+    const bHeat = new THREE.BufferAttribute(new Float32Array(MAX_PENDULUMS), 1);
+    bHeat.setUsage(THREE.DynamicDrawUsage);
+    this.pendBobGeo.setAttribute('position', bPos);
+    this.pendBobGeo.setAttribute('aHeat', bHeat);
+    this.pendulumGroup.add(new THREE.Points(this.pendBobGeo, createParticleMaterial(92.0, 0.92, 0)));
+
+    // Hero double-pendulum mechanical arms (pivot -> bob1 -> bob2)
+    this.pendHeroArmGeo = new THREE.BufferGeometry();
+    this.pendHeroArmGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
+    this.pendulumGroup.add(
+      new THREE.Line(
+        this.pendHeroArmGeo,
+        new THREE.LineBasicMaterial({
+          color: 0xe6f9ff,
+          transparent: true,
+          opacity: 0.92,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      )
+    );
+
+    this.pendHeroJointGeo = new THREE.BufferGeometry();
+    this.pendHeroJointGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
+    this.pendHeroJointGeo.setAttribute('aHeat', new THREE.BufferAttribute(new Float32Array([0.55, 0.82, 0.98]), 1));
+    this.pendulumGroup.add(new THREE.Points(this.pendHeroJointGeo, createParticleMaterial(145.0, 0.98, 0)));
+
+    this.dropPendulumSwarm();
   }
 
   private buildRipplePool(): void {
@@ -1925,6 +2170,406 @@ export class MathScene {
     };
   }
 
+  // --- 9. FIGURE-8 KLEIN BOTTLE <-> TORUS TOPOLOGY ---
+  private stepKlein(dt: number): { status: string; formula: string } {
+    const { paused, speed, kleinMorph, kleinRadius, kleinAutoOrbit } = this.params;
+    const pos = this.kleinGeo.attributes.position.array as Float32Array;
+    const heat = this.kleinGeo.attributes.aHeat.array as Float32Array;
+
+    if (!paused) {
+      this.kleinProbeU += dt * 1.15 * speed;
+      const flips = Math.floor(this.kleinProbeU / (Math.PI * 2));
+      if (flips > this.kleinLastFlip) {
+        this.kleinLastFlip = flips;
+        this.audio.triggerNote(0.32 + (flips % 5) * 0.13, 0.72, (flips % 2 === 0 ? -0.4 : 0.4), true);
+      }
+      if (kleinAutoOrbit && !this.isUserDragging) {
+        const offset = this.camera.position.clone().sub(this.controls.target);
+        offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), dt * 0.2 * speed);
+        this.camera.position.copy(this.controls.target).add(offset);
+      }
+    }
+
+    let idx = 0;
+    const wavePhase = this.elapsed * 1.8 * speed;
+    for (let iu = 0; iu < KLEIN_U; iu++) {
+      const u = (iu / KLEIN_U) * Math.PI * 2;
+      for (let iv = 0; iv < KLEIN_V; iv++) {
+        const v = (iv / KLEIN_V) * Math.PI * 2;
+        const [x, y, z] = kleinBottlePoint(u, v, kleinRadius, kleinMorph);
+        pos[idx * 3] = x;
+        pos[idx * 3 + 1] = y;
+        pos[idx * 3 + 2] = z;
+        const shimmer = 0.5 + 0.5 * Math.sin(u * 2 + v - wavePhase);
+        heat[idx] = Math.min(1, 0.16 + 0.45 * (iv / KLEIN_V) + 0.34 * shimmer * kleinMorph);
+        idx++;
+      }
+    }
+    this.kleinGeo.attributes.position.needsUpdate = true;
+    this.kleinGeo.attributes.aHeat.needsUpdate = true;
+
+    // Update 12 glowing meridian seams
+    for (let s = 0; s < KLEIN_SEAMS; s++) {
+      const uFixed = (s / KLEIN_SEAMS) * Math.PI * 2;
+      const sArr = this.kleinSeamLines[s].geometry.attributes.position.array as Float32Array;
+      for (let k = 0; k < 96; k++) {
+        const v = (k / 96) * Math.PI * 2;
+        const [x, y, z] = kleinBottlePoint(uFixed, v, kleinRadius, kleinMorph);
+        sArr[k * 3] = x;
+        sArr[k * 3 + 1] = y;
+        sArr[k * 3 + 2] = z;
+      }
+      this.kleinSeamLines[s].geometry.attributes.position.needsUpdate = true;
+    }
+
+    // Geodesic traveler reversing orientation across the Klein surface
+    const [px, py, pz] = kleinBottlePoint(this.kleinProbeU, this.kleinProbeU * 0.5, kleinRadius, kleinMorph);
+    const pArr = this.kleinProbeGeo.attributes.position.array as Float32Array;
+    pArr[0] = px;
+    pArr[1] = py;
+    pArr[2] = pz;
+    this.kleinProbeGeo.attributes.position.needsUpdate = true;
+
+    this.audio.modulate(0.3 + 0.4 * kleinMorph, 0.28 + 0.42 * Math.abs(Math.sin(this.kleinProbeU * 0.5)));
+
+    const ko = this.lang === 'ko';
+    const morphPct = Math.round(kleinMorph * 100);
+    return {
+      status: ko
+        ? `20,000 위상 입자 · 변형 ${morphPct}% · 방향 반전: ${this.kleinLastFlip}`
+        : `20,000 Surface Particles · Morph ${morphPct}% · Flips: ${this.kleinLastFlip}`,
+      formula: `r = ${kleinRadius.toFixed(2)}, morph = ${kleinMorph.toFixed(2)}  |  χ(K) = 0 (${ko ? '비가향 다양체' : 'Non-orientable'})`,
+    };
+  }
+
+  // --- 10. 3D LISSAJOUS HARMONIC KNOTS ---
+  private stepLissajous(dt: number): { status: string; formula: string } {
+    const { paused, speed, lissA, lissB, lissC, lissPhaseSpeed, lissAutoOrbit } = this.params;
+    if (!paused) {
+      this.lissPhase += dt * lissPhaseSpeed * 0.65 * speed;
+      this.lissCometT += dt * 0.55 * speed;
+      const chimeIdx = Math.floor((this.lissCometT * lissA) / Math.PI);
+      if (chimeIdx > this.lissLastChime) {
+        this.lissLastChime = chimeIdx;
+        const pitch = 0.18 + ((chimeIdx * (lissB + lissC)) % 12) / 14;
+        this.audio.triggerNote(Math.min(0.95, pitch), 0.55, Math.sin(this.lissCometT * lissA) * 0.55, chimeIdx % 4 === 0);
+      }
+      if (lissAutoOrbit && !this.isUserDragging) {
+        const offset = this.camera.position.clone().sub(this.controls.target);
+        offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), dt * 0.16 * speed);
+        this.camera.position.copy(this.controls.target).add(offset);
+      }
+    }
+
+    const pos = this.lissLineGeo.attributes.position.array as Float32Array;
+    const col = this.lissLineGeo.attributes.color.array as Float32Array;
+    const gPos = this.lissGlowGeo.attributes.position.array as Float32Array;
+    const gHeat = this.lissGlowGeo.attributes.aHeat.array as Float32Array;
+    const S = 2.35;
+    const dx = this.lissPhase;
+    const dy = this.lissPhase * 0.62 + 0.9;
+    const tmpCol = new THREE.Color();
+
+    for (let i = 0; i < LISS_SEGMENTS; i++) {
+      const t = (i / LISS_SEGMENTS) * Math.PI * 2;
+      const x = Math.sin(lissA * t + dx) * S;
+      const y = Math.sin(lissB * t + dy) * S;
+      const z = Math.sin(lissC * t) * S;
+      const i3 = i * 3;
+      pos[i3] = x;
+      pos[i3 + 1] = y;
+      pos[i3 + 2] = z;
+
+      gPos[i3] = x;
+      gPos[i3 + 1] = y;
+      gPos[i3 + 2] = z;
+
+      const u = i / LISS_SEGMENTS;
+      const hue = (0.52 + u * 0.42) % 1;
+      tmpCol.setHSL(hue, 0.95, 0.62);
+      col[i3] = tmpCol.r;
+      col[i3 + 1] = tmpCol.g;
+      col[i3 + 2] = tmpCol.b;
+      gHeat[i] = 0.25 + 0.68 * (0.5 + 0.5 * Math.sin(t * lissC + this.elapsed * 2.2));
+    }
+
+    this.lissLineGeo.attributes.position.needsUpdate = true;
+    this.lissLineGeo.attributes.color.needsUpdate = true;
+    this.lissGlowGeo.attributes.position.needsUpdate = true;
+    this.lissGlowGeo.attributes.aHeat.needsUpdate = true;
+
+    // 3 phase-locked comets
+    const cArr = this.lissCometGeo.attributes.position.array as Float32Array;
+    for (let k = 0; k < 3; k++) {
+      const ct = this.lissCometT + (k * Math.PI * 2) / 3;
+      cArr[k * 3] = Math.sin(lissA * ct + dx) * S;
+      cArr[k * 3 + 1] = Math.sin(lissB * ct + dy) * S;
+      cArr[k * 3 + 2] = Math.sin(lissC * ct) * S;
+    }
+    this.lissCometGeo.attributes.position.needsUpdate = true;
+
+    const vx = lissA * Math.cos(lissA * this.lissCometT + dx);
+    const vy = lissB * Math.cos(lissB * this.lissCometT + dy);
+    const vz = lissC * Math.cos(lissC * this.lissCometT);
+    this.audio.modulate(Math.min(1, Math.hypot(vx, vy, vz) / 14), 0.32 + 0.35 * Math.abs(Math.sin(dx)));
+
+    const ko = this.lang === 'ko';
+    const deg = (((dx * 180) / Math.PI) % 360 + 360) % 360;
+    return {
+      status: ko
+        ? `조화 매듭 (${lissA} : ${lissB} : ${lissC}) · 위상 δ = ${deg.toFixed(0)}°`
+        : `Harmonic Knot (${lissA} : ${lissB} : ${lissC}) · Phase δ = ${deg.toFixed(0)}°`,
+      formula: `r(t) = (sin(${lissA}t + ${dx.toFixed(2)}), sin(${lissB}t + ${dy.toFixed(2)}), sin(${lissC}t))`,
+    };
+  }
+
+  // --- 11. 3D GIELIS SUPERFORMULA (20,000 PARTICLES) ---
+  private stepSuperformula(dt: number): { status: string; formula: string } {
+    const { paused, speed, superM, superN1, superN23, superAutoMorph } = this.params;
+
+    let m = superM;
+    let n1 = superN1;
+    let n23 = superN23;
+
+    if (!paused) {
+      if (superAutoMorph) {
+        this.superMorphClock += dt * 0.24 * speed;
+        const count = SUPERFORMULA_PRESETS.length;
+        const posF = this.superMorphClock % count;
+        const i0 = Math.floor(posF);
+        const i1 = (i0 + 1) % count;
+        const frac = posF - i0;
+        // Smoothstep ease between organic presets
+        const s = frac * frac * (3 - 2 * frac);
+        const p0 = SUPERFORMULA_PRESETS[i0];
+        const p1 = SUPERFORMULA_PRESETS[i1];
+        m = p0.m + (p1.m - p0.m) * s;
+        n1 = p0.n1 + (p1.n1 - p0.n1) * s;
+        n23 = p0.n23 + (p1.n23 - p0.n23) * s;
+
+        if (i0 !== this.superLastPresetIdx) {
+          this.superLastPresetIdx = i0;
+          this.audio.triggerNote(0.24 + i0 * 0.17, 0.72, 0, true);
+        }
+      }
+      if (!this.isUserDragging) {
+        this.superGroup.rotation.y += dt * 0.22 * speed;
+        this.superGroup.rotation.x = Math.sin(this.elapsed * 0.3) * 0.25;
+      }
+    }
+
+    const pos = this.superGeo.attributes.position.array as Float32Array;
+    const heat = this.superGeo.attributes.aHeat.array as Float32Array;
+
+    // Precompute r1(theta) and r2(phi) lookup arrays (160 + 125 calls instead of 20,000!)
+    const r1Arr = new Float32Array(SUPER_U);
+    const cosTh = new Float32Array(SUPER_U);
+    const sinTh = new Float32Array(SUPER_U);
+    for (let iu = 0; iu < SUPER_U; iu++) {
+      const th = (iu / SUPER_U) * Math.PI * 2 - Math.PI;
+      r1Arr[iu] = Math.min(2.4, superformulaRadius(th, m, n1, n23, n23));
+      cosTh[iu] = Math.cos(th);
+      sinTh[iu] = Math.sin(th);
+    }
+
+    const r2Arr = new Float32Array(SUPER_V);
+    const cosPh = new Float32Array(SUPER_V);
+    const sinPh = new Float32Array(SUPER_V);
+    for (let iv = 0; iv < SUPER_V; iv++) {
+      const ph = ((iv + 0.5) / SUPER_V) * Math.PI - Math.PI * 0.5;
+      r2Arr[iv] = Math.min(2.4, superformulaRadius(ph, m, n1, n23, n23));
+      cosPh[iv] = Math.cos(ph);
+      sinPh[iv] = Math.sin(ph);
+    }
+
+    let idx = 0;
+    const S = 1.65;
+    for (let iu = 0; iu < SUPER_U; iu++) {
+      const r1 = r1Arr[iu];
+      const ct = cosTh[iu];
+      const st = sinTh[iu];
+      for (let iv = 0; iv < SUPER_V; iv++) {
+        const r2 = r2Arr[iv];
+        const cp = cosPh[iv];
+        const sp = sinPh[iv];
+        const x = r1 * ct * r2 * cp * S;
+        const y = r2 * sp * S;
+        const z = r1 * st * r2 * cp * S;
+        pos[idx * 3] = x;
+        pos[idx * 3 + 1] = y;
+        pos[idx * 3 + 2] = z;
+        const radNorm = Math.min(1, Math.hypot(x, y, z) / 2.75);
+        heat[idx] = Math.min(1, 0.14 + radNorm * 0.82);
+        idx++;
+      }
+    }
+    this.superGeo.attributes.position.needsUpdate = true;
+    this.superGeo.attributes.aHeat.needsUpdate = true;
+
+    this.audio.modulate(0.28 + Math.min(0.6, m / 20), Math.min(1, 0.3 + Math.abs(Math.sin(this.elapsed * 0.7)) * 0.45));
+
+    const ko = this.lang === 'ko';
+    return {
+      status: ko
+        ? `20,000 유기 입자 · 대칭 m = ${m.toFixed(1)} · n₁ = ${n1.toFixed(2)}`
+        : `20,000 Organic Particles · m = ${m.toFixed(1)} · n₁ = ${n1.toFixed(2)}`,
+      formula: `m = ${m.toFixed(2)}, n₁ = ${n1.toFixed(2)}, n₂ = n₃ = ${n23.toFixed(2)}`,
+    };
+  }
+
+  // --- 12. DOUBLE PENDULUM CHAOS SWARM (48 RK4 PENDULUMS) ---
+  private stepPendulum(dt: number): { status: string; formula: string } {
+    const { paused, speed, pendGravity, pendMassRatio, pendSwarmCount } = this.params;
+    const activeN = Math.min(MAX_PENDULUMS, Math.max(1, pendSwarmCount));
+    const L = 1.25;
+    const pivotY = 0.85;
+
+    if (!paused) {
+      const substeps = 4;
+      const h = (Math.min(0.032, dt) * speed) / substeps;
+      this.pendElapsed += dt * speed;
+
+      const heroIdx = Math.floor(activeN * 0.5);
+      const prevW2 = this.pendulums[heroIdx]?.w2 ?? 0;
+
+      for (let i = 0; i < activeN; i++) {
+        const p = this.pendulums[i];
+        for (let s = 0; s < substeps; s++) {
+          stepDoublePendulumRK4(p, h, pendGravity, pendMassRatio);
+        }
+        const x1 = L * Math.sin(p.th1);
+        const y1 = pivotY - L * Math.cos(p.th1);
+        const x2 = x1 + L * Math.sin(p.th2);
+        const y2 = y1 - L * Math.cos(p.th2);
+
+        const trail = this.pendTrails[i];
+        trail.push([x2, y2]);
+        if (trail.length > PEND_TRAIL_LEN) trail.shift();
+      }
+
+      // Detect chaotic whip / flip on hero pendulum for harmonic chime
+      const hero = this.pendulums[heroIdx];
+      if (hero) {
+        const angEnergy = Math.hypot(hero.w1, hero.w2);
+        this.audio.modulate(Math.min(1, angEnergy / 12.0), Math.min(1, Math.abs(hero.w2) / 10.0));
+        if (Math.abs(hero.w2) > 7.5 && Math.abs(prevW2) <= 7.5 && this.elapsed - this.pendLastFlipTime > 0.25) {
+          this.pendLastFlipTime = this.elapsed;
+          this.pendHeroFlips++;
+          const x2 = L * (Math.sin(hero.th1) + Math.sin(hero.th2));
+          const y2 = pivotY - L * (Math.cos(hero.th1) + Math.cos(hero.th2));
+          this.ripples.push({
+            x: x2,
+            y: y2,
+            z: 0,
+            r: 0.04,
+            maxR: 1.35,
+            alpha: 1,
+            speed: 2.1,
+            color: [0.2, 0.95, 0.72],
+            heat: 0.72,
+            plane: 'xy',
+          });
+          this.audio.triggerNote(
+            Math.min(0.95, 0.2 + (Math.abs(hero.w2) / 14) * 0.7),
+            0.78,
+            Math.max(-0.75, Math.min(0.75, x2 * 0.35)),
+            this.pendHeroFlips % 3 === 0
+          );
+        }
+      }
+    }
+
+    // Write all 48 glowing rainbow trails + bob tips
+    const tPos = this.pendTrailGeo.attributes.position.array as Float32Array;
+    const tCol = this.pendTrailGeo.attributes.color.array as Float32Array;
+    const bPos = this.pendBobGeo.attributes.position.array as Float32Array;
+    const bHeat = this.pendBobGeo.attributes.aHeat.array as Float32Array;
+    const tmpCol = new THREE.Color();
+    let segVerts = 0;
+
+    // Measure butterfly-effect divergence across the swarm
+    let spreadSum = 0;
+    const refP = this.pendulums[0];
+    const refX = L * (Math.sin(refP.th1) + Math.sin(refP.th2));
+    const refY = pivotY - L * (Math.cos(refP.th1) + Math.cos(refP.th2));
+
+    for (let i = 0; i < activeN; i++) {
+      const frac = activeN > 1 ? i / (activeN - 1) : 0.5;
+      // Cyber Cyan (0.52) -> Violet (0.76) -> Neon Magenta (0.94)
+      tmpCol.setHSL(0.52 + frac * 0.42, 0.95, 0.58);
+
+      const p = this.pendulums[i];
+      const x1 = L * Math.sin(p.th1);
+      const y1 = pivotY - L * Math.cos(p.th1);
+      const x2 = x1 + L * Math.sin(p.th2);
+      const y2 = y1 - L * Math.cos(p.th2);
+      const zOff = (frac - 0.5) * 0.35;
+
+      spreadSum += Math.hypot(x2 - refX, y2 - refY);
+
+      bPos[i * 3] = x2;
+      bPos[i * 3 + 1] = y2;
+      bPos[i * 3 + 2] = zOff;
+      bHeat[i] = 0.25 + frac * 0.7;
+
+      const trail = this.pendTrails[i];
+      for (let k = 1; k < trail.length; k++) {
+        const age = k / trail.length;
+        const fade = age * age * 0.72;
+        const p0 = trail[k - 1];
+        const p1 = trail[k];
+
+        tPos[segVerts * 3] = p0[0];
+        tPos[segVerts * 3 + 1] = p0[1];
+        tPos[segVerts * 3 + 2] = zOff;
+        tCol[segVerts * 3] = tmpCol.r * fade;
+        tCol[segVerts * 3 + 1] = tmpCol.g * fade;
+        tCol[segVerts * 3 + 2] = tmpCol.b * fade;
+        segVerts++;
+
+        tPos[segVerts * 3] = p1[0];
+        tPos[segVerts * 3 + 1] = p1[1];
+        tPos[segVerts * 3 + 2] = zOff;
+        tCol[segVerts * 3] = tmpCol.r * fade;
+        tCol[segVerts * 3 + 1] = tmpCol.g * fade;
+        tCol[segVerts * 3 + 2] = tmpCol.b * fade;
+        segVerts++;
+      }
+    }
+
+    this.pendTrailGeo.setDrawRange(0, segVerts);
+    this.pendTrailGeo.attributes.position.needsUpdate = true;
+    this.pendTrailGeo.attributes.color.needsUpdate = true;
+    this.pendBobGeo.setDrawRange(0, activeN);
+    this.pendBobGeo.attributes.position.needsUpdate = true;
+    this.pendBobGeo.attributes.aHeat.needsUpdate = true;
+
+    // Hero mechanical arms (middle pendulum)
+    const hero = this.pendulums[Math.floor(activeN * 0.5)];
+    const hx1 = L * Math.sin(hero.th1);
+    const hy1 = pivotY - L * Math.cos(hero.th1);
+    const hx2 = hx1 + L * Math.sin(hero.th2);
+    const hy2 = hy1 - L * Math.cos(hero.th2);
+    const armArr = this.pendHeroArmGeo.attributes.position.array as Float32Array;
+    armArr[0] = 0; armArr[1] = pivotY; armArr[2] = 0.25;
+    armArr[3] = hx1; armArr[4] = hy1; armArr[5] = 0.25;
+    armArr[6] = hx2; armArr[7] = hy2; armArr[8] = 0.25;
+    this.pendHeroArmGeo.attributes.position.needsUpdate = true;
+
+    const jArr = this.pendHeroJointGeo.attributes.position.array as Float32Array;
+    jArr.set(armArr);
+    this.pendHeroJointGeo.attributes.position.needsUpdate = true;
+
+    const avgSpread = spreadSum / Math.max(1, activeN);
+    const ko = this.lang === 'ko';
+    return {
+      status: ko
+        ? `${activeN}개 이중 진자 · 발산도 Δ = ${avgSpread.toFixed(2)} · t = ${this.pendElapsed.toFixed(1)}s`
+        : `${activeN} Double Pendulums · Divergence Δ = ${avgSpread.toFixed(2)} · t = ${this.pendElapsed.toFixed(1)}s`,
+      formula: `θ₁=${((hero.th1 * 180) / Math.PI).toFixed(1)}°, θ₂=${((hero.th2 * 180) / Math.PI).toFixed(1)}°  |  g=${pendGravity.toFixed(1)}, m₂/m₁=${pendMassRatio.toFixed(1)}`,
+    };
+  }
+
   private updateRipples(dt: number): void {
     for (let i = this.ripples.length - 1; i >= 0; i--) {
       const rp = this.ripples[i];
@@ -2043,7 +2688,11 @@ export class MathScene {
       else if (this.mode === 'fourier') readout = this.stepFourier(dt);
       else if (this.mode === 'phyllotaxis') readout = this.stepPhyllotaxis(dt);
       else if (this.mode === 'hopf') readout = this.stepHopf(dt);
-      else readout = this.stepChladni(dt);
+      else if (this.mode === 'chladni') readout = this.stepChladni(dt);
+      else if (this.mode === 'klein') readout = this.stepKlein(dt);
+      else if (this.mode === 'lissajous') readout = this.stepLissajous(dt);
+      else if (this.mode === 'superformula') readout = this.stepSuperformula(dt);
+      else readout = this.stepPendulum(dt);
 
       this.updateRipples(dt);
       this.renderer.render(this.scene, this.camera);

@@ -24,20 +24,20 @@ export interface UIStrings {
   scaleAria: string;
   masterVolume: string;
   simSpeed: string;
-  // Zeta
+  // 1. Zeta
   zetaScrubT: string;
   zetaDepth3D: string;
   zetaJumpZero: string;
   reset: string;
   zetaWaiting: string;
-  // Euler
+  // 2. Euler
   eulerOrderN: string;
   eulerAngleX: string;
   eulerHeight3D: string;
   eulerPiPreset: string;
   replay: string;
   eulerAutoAnim: string;
-  // Lorenz
+  // 3. Lorenz
   lorenzSigma: string;
   lorenzRho: string;
   lorenzBeta: string;
@@ -45,38 +45,61 @@ export interface UIStrings {
   lorenzRestore: string;
   lorenzSlow: string;
   lorenzFast: string;
-  // Fourier
+  // 4. Fourier
   fourierTerms: string;
   fourierCirclesUnit: (n: number) => string;
   fourierDepth3D: string;
   fourierClear: string;
   fourierPresets: Record<FourierPreset, string>;
-  // Phyllotaxis
+  // 5. Phyllotaxis
   phylloAngle: string;
   phylloCount: string;
   phylloDome: string;
   phylloLockGolden: string;
   phylloAutoSweep: string;
-  // Fractal
+  // 6. Fractal
   fractalJulia: string;
   fractalMandelbrot: string;
   fractalAutoMorph: string;
   fractalBaseZoom: string;
   fractalIterations: string;
   juliaPresetNames: [string, string, string, string];
-  // Hopf
+  // 7. Hopf
   hopfDensity: string;
   hopfFibersUnit: (n: number) => string;
   hopfLayers: string;
   hopfRot4D: string;
   hopfAutoOrbit: string;
-  // Chladni
+  // 8. Chladni
   chladniModeN: string;
   chladniModeM: string;
   chladniWave3D: string;
   chladniAutoCycle: string;
   chladniReseed: string;
   chladniPresetLabels: [string, string, string, string];
+  // 9. Klein Bottle
+  kleinMorph: string;
+  kleinRadius: string;
+  kleinTorusBtn: string;
+  kleinBottleBtn: string;
+  // 10. 3D Lissajous Knots
+  lissFreqA: string;
+  lissFreqB: string;
+  lissFreqC: string;
+  lissPhaseSpeed: string;
+  lissPresetLabels: [string, string, string, string];
+  // 11. 3D Superformula
+  superM: string;
+  superN1: string;
+  superN23: string;
+  superAutoMorph: string;
+  superPresetLabels: [string, string, string, string];
+  // 12. Double Pendulum
+  pendAngle: string;
+  pendGravity: string;
+  pendMassRatio: string;
+  pendSwarm: string;
+  pendDropAgain: string;
   // Formula Card
   formulaCardAria: string;
   collapse: string;
@@ -135,6 +158,30 @@ export const FORMULA_I18N: Record<Language, Record<FormulaMode, FormulaText>> = 
       meaning:
         'When a plate resonates at eigenmodes (n, m), 36,000 luminous particles migrate away from vibrating antinodes and crystallize along zero-amplitude nodal lines—turning acoustic frequencies into geometric mandalas.',
     },
+    klein: {
+      tabLabel: 'Klein Bottle',
+      title: 'Figure-8 Klein Bottle · Non-Orientable Manifold',
+      meaning:
+        'A closed 3D surface with only ONE side and NO inside or outside. Slide the morph parameter to twist a standard Torus into a self-intersecting Figure-8 Klein Bottle while a glowing geodesic traveler reverses orientation.',
+    },
+    lissajous: {
+      tabLabel: '3D Lissajous Knot',
+      title: '3D Lissajous Harmonic Knot',
+      meaning:
+        'Three coupled sine oscillators vibrating along X, Y, and Z at integer frequency ratios (a : b : c) weave luminous 3D topological knots. Smooth phase drift continuously braids the knot through resonant symmetries.',
+    },
+    superformula: {
+      tabLabel: '3D Superformula',
+      title: 'Gielis 3D Superformula · Organic Geometry',
+      meaning:
+        'Johan Gielis’s single unified equation generates starfish, sea urchins, crystal polyhedra, and floral blooms in 3D space. Watch 22,000 bioluminescent particles morph seamlessly across nature’s symmetries.',
+    },
+    pendulum: {
+      tabLabel: 'Double Pendulum',
+      title: 'Double Pendulum · Butterfly Effect Swarm (48×)',
+      meaning:
+        '48 double pendulums drop from angles differing by just 0.0005 rad. For a few seconds they swing in uncanny unison—then explode into a luminous chaotic spectrum, visually proving sensitive dependence on initial conditions.',
+    },
   },
   ko: {
     zeta: {
@@ -184,6 +231,30 @@ export const FORMULA_I18N: Record<Language, Record<FormulaMode, FormulaText>> = 
       title: 'Chladni Acoustic Standing Waves · 36K',
       meaning:
         '금속판이 특정 고유진동수 (n, m)로 공명할 때 36,000개의 빛 입자가 진동이 0인 마디선(Nodal Line)으로 스스로 모여 기하학적 만다라를 형성합니다. 소리가 눈에 보이는 결정 구조로 바뀌는 물리-수학의 정수입니다.',
+    },
+    klein: {
+      tabLabel: '클라인 병',
+      title: 'Figure-8 Klein Bottle · Non-Orientable Manifold',
+      meaning:
+        '안과 밖의 구분이 없는 단 하나의 면으로 이루어진 비가향 3차원 위상 다양체입니다. 슬라이더로 일반 토러스가 8자형 클라인 병으로 뒤틀리는 과정과, 경계 없이 양면을 순회하는 빛 입자를 관찰해 보세요.',
+    },
+    lissajous: {
+      tabLabel: '3D 리사주 매듭',
+      title: '3D Lissajous Harmonic Knot',
+      meaning:
+        'X, Y, Z 축의 세 조화 진동자가 정수 주파수 비(a : b : c)로 진동하며 3차원 공간에 빛나는 위상 매듭을 엮어냅니다. 위상차가 흐르면서 매듭이 부드럽게 회전하며 화음 대칭을 그려냅니다.',
+    },
+    superformula: {
+      tabLabel: '3D 슈퍼포뮬러',
+      title: 'Gielis 3D Superformula · Organic Geometry',
+      meaning:
+        '요한 길리스의 단 하나의 통합 방정식으로 불가사리, 연꽃, 성게 껍질, 크리스탈 다면체까지 자연계의 모든 유기적 형태를 22,000개 발광 입자로 실시간 변형·생성합니다.',
+    },
+    pendulum: {
+      tabLabel: '이중 진자 카오스',
+      title: 'Double Pendulum · Butterfly Effect Swarm (48×)',
+      meaning:
+        '초기 각도가 불과 0.0005 rad씩만 다른 48개의 이중 진자를 동시에 낙하시킵니다. 처음 몇 초간 완벽히 일치해 움직이다가 순식간에 무지개빛 카오스로 폭발하는 나비 효과를 실시간으로 목격하세요.',
     },
   },
 };
@@ -255,6 +326,25 @@ export const UI_I18N: Record<Language, UIStrings> = {
     chladniAutoCycle: 'Auto-cycle harmonics',
     chladniReseed: 'Scatter',
     chladniPresetLabels: ['(3, 5) Petals', '(2, 7) Star', '(4, 9) Mandala', '(5, 8) Lattice'],
+    kleinMorph: 'Topology Morph (Torus → Klein)',
+    kleinRadius: 'Tube Radius (r)',
+    kleinTorusBtn: 'Torus (0%)',
+    kleinBottleBtn: 'Klein Bottle (100%)',
+    lissFreqA: 'X Frequency (a)',
+    lissFreqB: 'Y Frequency (b)',
+    lissFreqC: 'Z Frequency (c)',
+    lissPhaseSpeed: 'Phase Drift Speed (δ)',
+    lissPresetLabels: ['3:4:5 Knot', '2:3:5 Braid', '3:5:7 Crown', '5:6:7 Chord'],
+    superM: 'Symmetry Petals (m)',
+    superN1: 'Curvature Exp (n₁)',
+    superN23: 'Pinch Exp (n₂, n₃)',
+    superAutoMorph: 'Auto-morph organic forms',
+    superPresetLabels: ['Starfish', 'Cosmic Lotus', 'Crystal', 'Sea Urchin'],
+    pendAngle: 'Drop Angle (θ₁)',
+    pendGravity: 'Gravity (g)',
+    pendMassRatio: 'Mass Ratio (m₂/m₁)',
+    pendSwarm: 'Swarm Count',
+    pendDropAgain: 'Drop Swarm Again',
     formulaCardAria: 'Active formula and geometric intuition',
     collapse: 'Hide',
     expand: 'Show',
@@ -326,6 +416,25 @@ export const UI_I18N: Record<Language, UIStrings> = {
     chladniAutoCycle: '하모닉 자동 순환',
     chladniReseed: '입자 재분산',
     chladniPresetLabels: ['(3, 5) 꽃잎', '(2, 7) 별자리', '(4, 9) 만다라', '(5, 8) 격자'],
+    kleinMorph: '위상 변형 (토러스 → 클라인 병)',
+    kleinRadius: '튜브 반경 (r)',
+    kleinTorusBtn: '토러스 (0%)',
+    kleinBottleBtn: '클라인 병 (100%)',
+    lissFreqA: 'X 주파수 (a)',
+    lissFreqB: 'Y 주파수 (b)',
+    lissFreqC: 'Z 주파수 (c)',
+    lissPhaseSpeed: '위상차 회전 속도 (δ)',
+    lissPresetLabels: ['3:4:5 매듭', '2:3:5 브레이드', '3:5:7 왕관', '5:6:7 화음'],
+    superM: '대칭 차수 (m)',
+    superN1: '곡률 지수 (n₁)',
+    superN23: '형상 지수 (n₂, n₃)',
+    superAutoMorph: '유기적 형태 자동 순환',
+    superPresetLabels: ['불가사리', '우주 연꽃', '크리스탈', '성게 왕관'],
+    pendAngle: '초기 낙하각 (θ₁)',
+    pendGravity: '중력 가속도 (g)',
+    pendMassRatio: '질량비 (m₂/m₁)',
+    pendSwarm: '진자 군집 수',
+    pendDropAgain: '군집 다시 낙하시키기',
     formulaCardAria: '현재 수식 및 기하학적 의미',
     collapse: '접기',
     expand: '펼치기',

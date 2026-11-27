@@ -126,23 +126,19 @@ function samplePresetCurve(preset: FourierPreset, samples: number): Array<[numbe
   for (let i = 0; i < samples; i++) {
     const t = (i / samples) * Math.PI * 2;
     if (preset === 'heart') {
-      // Classic parametric mathematical heart curve
       const x = 16 * Math.pow(Math.sin(t), 3);
       const y = 13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t);
       pts.push([x * 0.135, (y + 1.5) * 0.135]);
     } else if (preset === 'star') {
-      // 5-pointed hypocycloid / astroid-inspired star
       const x = 1.65 * Math.cos(t) + 0.72 * Math.cos(-4 * t);
       const y = 1.65 * Math.sin(t) + 0.72 * Math.sin(-4 * t);
       pts.push([x, y]);
     } else if (preset === 'infinity') {
-      // Lemniscate of Bernoulli + subtle trefoil harmonic
       const denom = 1 + Math.sin(t) * Math.sin(t);
       const x = (2.45 * Math.cos(t)) / denom;
       const y = (2.45 * Math.sin(t) * Math.cos(t)) / denom;
       pts.push([x, y * 1.28]);
     } else {
-      // Square contour (4 sides parameterized cleanly)
       const s = (i / samples) * 4;
       const side = Math.floor(s);
       const u = s - side;
@@ -164,7 +160,6 @@ export function getFourierCoeffs(preset: FourierPreset): FourierTerm[] {
   const pts = samplePresetCurve(preset, N);
   const terms: FourierTerm[] = [];
 
-  // Compute DFT for frequencies -20 .. +20
   for (let k = -20; k <= 20; k++) {
     let re = 0;
     let im = 0;
@@ -184,7 +179,6 @@ export function getFourierCoeffs(preset: FourierPreset): FourierTerm[] {
     }
   }
 
-  // Sort largest amplitude first so epicycles visually nest cleanly
   terms.sort((a, b) => b.amp - a.amp);
   FOURIER_CACHE.set(preset, terms);
   return terms;
@@ -194,12 +188,11 @@ export function getFourierCoeffs(preset: FourierPreset): FourierTerm[] {
 // 3. HOPF FIBRATION (Stereographic Projection of 4D Hypersphere S^3 -> R^3)
 // =========================================================================
 export function hopfFiberPoint(
-  eta: number, // torus latitude in (0, pi/2)
-  phi: number, // base azimuth in [0, 2pi)
-  xi: number,  // fiber angle in [0, 2pi)
+  eta: number,
+  phi: number,
+  xi: number,
   rot4D: number
 ): [number, number, number] {
-  // Point on S^3 subset C^2: (z1, z2) = (cos(eta) e^{i xi1}, sin(eta) e^{i xi2})
   const xi1 = xi;
   const xi2 = xi + phi;
   const cEta = Math.cos(eta);
@@ -210,7 +203,6 @@ export function hopfFiberPoint(
   let x3 = sEta * Math.cos(xi2);
   let x4 = sEta * Math.sin(xi2);
 
-  // Smooth 4D Clifford rotation in (x1, x4) and (x2, x3) planes
   if (rot4D !== 0) {
     const cr = Math.cos(rot4D);
     const sr = Math.sin(rot4D);
@@ -224,113 +216,290 @@ export function hopfFiberPoint(
     x4 = nx4;
   }
 
-  // Stereographic projection from north pole (0,0,0,1) onto R^3
   const denom = Math.max(0.28, 1.0 - x4);
   const scale = 1.45 / denom;
   return [x1 * scale, x3 * scale, x2 * scale];
 }
 
 // =========================================================================
-// 4. GOLDEN ANGLE & JULIA PRESETS
+// 4. FIGURE-8 KLEIN BOTTLE <-> TORUS CONTINUOUS MORPH
+// =========================================================================
+export function kleinBottlePoint(
+  u: number,
+  v: number,
+  radius: number,
+  morph: number
+): [number, number, number] {
+  // Torus (morph = 0)
+  const tx = (radius + Math.cos(v)) * Math.cos(u);
+  const ty = Math.sin(v);
+  const tz = (radius + Math.cos(v)) * Math.sin(u);
+
+  // Figure-8 immersion of Klein Bottle (morph = 1)
+  const hu = u * 0.5;
+  const cH = Math.cos(hu);
+  const sH = Math.sin(hu);
+  const sv = Math.sin(v);
+  const s2v = Math.sin(2 * v);
+  const rr = radius + cH * sv - sH * s2v;
+  const kx = rr * Math.cos(u);
+  const ky = sH * sv + cH * s2v;
+  const kz = rr * Math.sin(u);
+
+  const m = Math.max(0, Math.min(1, morph));
+  const scale = 0.88;
+  return [
+    (tx + (kx - tx) * m) * scale,
+    (ty + (ky - ty) * m) * scale,
+    (tz + (kz - tz) * m) * scale,
+  ];
+}
+
+// =========================================================================
+// 5. GIELIS 3D SUPERFORMULA RADIUS
+// =========================================================================
+export function superformulaRadius(
+  angle: number,
+  m: number,
+  n1: number,
+  n2: number,
+  n3: number
+): number {
+  const t1 = Math.pow(Math.abs(Math.cos((m * angle) * 0.25)), n2);
+  const t2 = Math.pow(Math.abs(Math.sin((m * angle) * 0.25)), n3);
+  const sum = t1 + t2;
+  if (sum < 1e-9) return 0;
+  return Math.pow(sum, -1 / Math.max(0.12, n1));
+}
+
+// =========================================================================
+// 6. DOUBLE PENDULUM EULER-LAGRANGE RK4 INTEGRATOR
+// =========================================================================
+export interface PendulumState {
+  th1: number;
+  th2: number;
+  w1: number;
+  w2: number;
+}
+
+function pendulumDerivs(
+  th1: number,
+  th2: number,
+  w1: number,
+  w2: number,
+  g: number,
+  m1: number,
+  m2: number
+): [number, number, number, number] {
+  const L1 = 1.0;
+  const L2 = 1.0;
+  const d = th1 - th2;
+  const sinD = Math.sin(d);
+  const cosD = Math.cos(d);
+  const denom = 2 * m1 + m2 - m2 * Math.cos(2 * d);
+
+  const num1 =
+    -g * (2 * m1 + m2) * Math.sin(th1) -
+    m2 * g * Math.sin(th1 - 2 * th2) -
+    2 * sinD * m2 * (w2 * w2 * L2 + w1 * w1 * L1 * cosD);
+  const a1 = num1 / (L1 * denom);
+
+  const num2 =
+    2 *
+    sinD *
+    (w1 * w1 * L1 * (m1 + m2) + g * (m1 + m2) * Math.cos(th1) + w2 * w2 * L2 * m2 * cosD);
+  const a2 = num2 / (L2 * denom);
+
+  return [w1, w2, a1, a2];
+}
+
+export function stepDoublePendulumRK4(
+  s: PendulumState,
+  dt: number,
+  g: number,
+  massRatio: number
+): void {
+  const m1 = 1.0;
+  const m2 = Math.max(0.2, massRatio);
+
+  const [k1t1, k1t2, k1w1, k1w2] = pendulumDerivs(s.th1, s.th2, s.w1, s.w2, g, m1, m2);
+  const [k2t1, k2t2, k2w1, k2w2] = pendulumDerivs(
+    s.th1 + 0.5 * dt * k1t1,
+    s.th2 + 0.5 * dt * k1t2,
+    s.w1 + 0.5 * dt * k1w1,
+    s.w2 + 0.5 * dt * k1w2,
+    g,
+    m1,
+    m2
+  );
+  const [k3t1, k3t2, k3w1, k3w2] = pendulumDerivs(
+    s.th1 + 0.5 * dt * k2t1,
+    s.th2 + 0.5 * dt * k2t2,
+    s.w1 + 0.5 * dt * k2w1,
+    s.w2 + 0.5 * dt * k2w2,
+    g,
+    m1,
+    m2
+  );
+  const [k4t1, k4t2, k4w1, k4w2] = pendulumDerivs(
+    s.th1 + dt * k3t1,
+    s.th2 + dt * k3t2,
+    s.w1 + dt * k3w1,
+    s.w2 + dt * k3w2,
+    g,
+    m1,
+    m2
+  );
+
+  s.th1 += (dt / 6) * (k1t1 + 2 * k2t1 + 2 * k3t1 + k4t1);
+  s.th2 += (dt / 6) * (k1t2 + 2 * k2t2 + 2 * k3t2 + k4t2);
+  s.w1 += (dt / 6) * (k1w1 + 2 * k2w1 + 2 * k3w1 + k4w1);
+  s.w2 += (dt / 6) * (k1w2 + 2 * k2w2 + 2 * k3w2 + k4w2);
+}
+
+// =========================================================================
+// 7. CONSTANTS & PRESETS
 // =========================================================================
 export const GOLDEN_ANGLE_DEG = 137.50776405003785;
 
 export const JULIA_PRESETS: Array<{ name: string; re: number; im: number }> = [
-  { name: '용의 나선', re: -0.8, im: 0.156 },
-  { name: '두아디 토끼', re: -0.123, im: 0.745 },
-  { name: '산호 은하', re: -0.4, im: 0.6 },
-  { name: '황금 덴드라이트', re: 0.285, im: 0.01 },
+  { name: 'Dragon Spiral', re: -0.8, im: 0.156 },
+  { name: 'Douady Rabbit', re: -0.123, im: 0.745 },
+  { name: 'Coral Galaxy', re: -0.4, im: 0.6 },
+  { name: 'Golden Dendrite', re: 0.285, im: 0.01 },
 ];
 
 export const CHLADNI_PRESETS: Array<{ label: string; n: number; m: number }> = [
-  { label: '(3, 5) 꽃잎', n: 3, m: 5 },
-  { label: '(2, 7) 별자리', n: 2, m: 7 },
-  { label: '(4, 9) 만다라', n: 4, m: 9 },
-  { label: '(5, 8) 격자', n: 5, m: 8 },
+  { label: '(3, 5)', n: 3, m: 5 },
+  { label: '(2, 7)', n: 2, m: 7 },
+  { label: '(4, 9)', n: 4, m: 9 },
+  { label: '(5, 8)', n: 5, m: 8 },
+];
+
+export const LISSAJOUS_PRESETS: Array<{ a: number; b: number; c: number }> = [
+  { a: 3, b: 4, c: 5 },
+  { a: 2, b: 3, c: 5 },
+  { a: 3, b: 5, c: 7 },
+  { a: 5, b: 6, c: 7 },
+];
+
+export const SUPERFORMULA_PRESETS: Array<{ m: number; n1: number; n23: number }> = [
+  { m: 7, n1: 0.35, n23: 1.7 },  // Starfish Bloom
+  { m: 6, n1: 0.85, n23: 1.1 },  // Cosmic Lotus
+  { m: 4, n1: 0.5, n23: 0.5 },   // Crystal Octahedron
+  { m: 12, n1: 0.45, n23: 2.4 }, // Sea Urchin Crown
 ];
 
 // =========================================================================
-// 5. FORMULA CATALOG (KaTeX LaTeX + Korean Geometric Meaning)
+// 8. FORMULA CATALOG (12 FORMULAS — KaTeX LaTeX + Accent Colors)
 // =========================================================================
 export const FORMULA_CATALOG: Record<FormulaMode, FormulaMeta> = {
   zeta: {
     id: 'zeta',
     shortKey: '1',
-    tabLabel: '리만 제타 ζ(s)',
+    tabLabel: 'Riemann Zeta ζ(s)',
     title: 'Riemann Zeta Critical Line',
     accentHex: '#00F2FE',
     latex: String.raw`\zeta\!\left(\tfrac{1}{2} + it\right) = \sum_{n=1}^{\infty} \frac{1}{n^{1/2 + it}}, \quad \zeta(s_k) = 0`,
-    meaning:
-      '임계선 Re(s) = 1/2 위에서 t가 증가하면 복소평면에 거대한 나선 궤적이 그려집니다. 궤적이 정확히 원점 (0, 0)을 관통하는 순간(비자명 영점) 소수(Prime)의 공명 파동(Ripple)과 배음 화음이 울려 퍼집니다.',
+    meaning: '',
   },
   euler: {
     id: 'euler',
     shortKey: '2',
-    tabLabel: '오일러 급수 eⁱᵖ',
+    tabLabel: 'Euler Series eⁱᵖ',
     title: 'Euler Identity · Taylor Series',
     accentHex: '#FF2A85',
     latex: String.raw`e^{ix} = \sum_{k=0}^{n} \frac{(ix)^k}{k!} \;\xrightarrow{\;x = \pi\;}\; -1`,
-    meaning:
-      '허수 단위 i를 곱할 때마다 벡터가 반시계 방향으로 정확히 90°씩 회전합니다. 차수 n이 커질수록 분모 k!의 폭발적 성장으로 벡터가 소용돌이치며 줄어들어, 마침내 단위원 위의 (−1, 0)에 완벽히 수렴합니다.',
+    meaning: '',
   },
   lorenz: {
     id: 'lorenz',
     shortKey: '3',
-    tabLabel: '로렌츠 끌개',
+    tabLabel: 'Lorenz Attractor',
     title: 'Lorenz Chaotic Attractor · 50K GPU',
     accentHex: '#7C5CFF',
     latex: String.raw`\dot{x} = \sigma(y - x), \quad \dot{y} = x(\rho - z) - y, \quad \dot{z} = xy - \beta z`,
-    meaning:
-      '50,000개의 GPU 파티클이 나비 날개 형태의 이상한 끌개(Strange Attractor) 위를 영원히 겹치지 않고 흐릅니다. 속도와 곡률이 급변하는 중심 전이 구간에서 색온도가 마젠타로 달아오르며 필터와 리버브가 열립니다.',
+    meaning: '',
   },
   fourier: {
     id: 'fourier',
     shortKey: '4',
-    tabLabel: '푸리에 주전원',
+    tabLabel: 'Fourier Epicycles',
     title: 'Fourier Epicycles · Harmonic Synthesis',
     accentHex: '#38BDF8',
     latex: String.raw`f(t) = \sum_{k=-N}^{N} c_k \, e^{i k t}, \quad c_k = \frac{1}{2\pi}\int_{0}^{2\pi} f(t)e^{-ikt}\,dt`,
-    meaning:
-      '아무리 복잡한 닫힌 곡선이라도 서로 다른 속도로 회전하는 순수한 원(주전원)들의 합으로 분해할 수 있습니다. 차수 N을 늘릴수록 회전 벡터들이 정교하게 맞물려 하트·별·사각형을 완벽히 그려냅니다.',
+    meaning: '',
   },
   phyllotaxis: {
     id: 'phyllotaxis',
     shortKey: '5',
-    tabLabel: '황금각 나선',
+    tabLabel: 'Golden Angle',
     title: 'Golden Angle Phyllotaxis · 137.508°',
     accentHex: '#F59E0B',
     latex: String.raw`r_n = c\sqrt{n}, \quad \theta_n = n \cdot \frac{2\pi}{\phi^2} \approx n \cdot 137.5078^\circ`,
-    meaning:
-      '해바라기 씨앗과 솔방울이 공간을 가장 효율적으로 채우는 황금각(137.508°) 배열입니다. 각도를 단 0.2°만 어긋나게 조절해도 완벽했던 피보나치 나선(21, 34, 55, 89개)이 순식간에 직선 살로 무너집니다.',
+    meaning: '',
   },
   fractal: {
     id: 'fractal',
     shortKey: '6',
-    tabLabel: '줄리아·만델브로트',
+    tabLabel: 'Julia · Mandelbrot',
     title: 'Julia & Mandelbrot GPU Fractal',
     accentHex: '#EC4899',
     latex: String.raw`z_{n+1} = z_n^2 + c, \quad \mathcal{M} = \left\{c \in \mathbb{C} : \sup_n |z_n| < \infty\right\}`,
-    meaning:
-      '단 두 글자의 점화식 z² + c를 복소평면 픽셀마다 GPU 셰이더로 수백 번 반복하면, 무한히 확대해도 자기유사 구조가 끝없이 펼쳐지는 프랙탈 우주 경계가 탄생합니다. 드래그로 이동하고 스크롤로 줌인해 보세요.',
+    meaning: '',
   },
   hopf: {
     id: 'hopf',
     shortKey: '7',
-    tabLabel: '4D 호프 파이버',
+    tabLabel: '4D Hopf Fibration',
     title: 'Hopf Fibration · 4D Sphere S³ → S²',
     accentHex: '#A78BFA',
     latex: String.raw`\pi(z_1, z_2) = \left(2 z_1 \bar{z}_2,\; |z_1|^2 - |z_2|^2\right) \in S^2`,
-    meaning:
-      '4차원 초구(S³)를 3차원 공간에 입체사영하면, 서로 단 한 번도 겹치지 않으면서 고리처럼 맞물린 수많은 원(빌라소 원)들이 중첩된 도넛(토러스) 껍질을 이룹니다. 4D 회전으로 초구가 뒤집히는 경이를 관찰하세요.',
+    meaning: '',
   },
   chladni: {
     id: 'chladni',
     shortKey: '8',
-    tabLabel: '클라드니 공명',
+    tabLabel: 'Chladni Resonance',
     title: 'Chladni Acoustic Standing Waves · 36K',
     accentHex: '#2DD4BF',
     latex: String.raw`\cos(n\pi x)\cos(m\pi y) - \cos(m\pi x)\cos(n\pi y) = 0`,
-    meaning:
-      '금속판이 특정 고유진동수 (n, m)로 공명할 때 36,000개의 빛 입자가 진동이 0인 마디선(Nodal Line)으로 스스로 모여 기하학적 만다라를 형성합니다. 소리가 눈에 보이는 결정 구조로 바뀌는 물리-수학의 정수입니다.',
+    meaning: '',
+  },
+  klein: {
+    id: 'klein',
+    shortKey: '9',
+    tabLabel: 'Klein Bottle',
+    title: 'Figure-8 Klein Bottle · Non-Orientable Manifold',
+    accentHex: '#C084FC',
+    latex: String.raw`\begin{aligned} r(u,v) &= R + \cos\tfrac{u}{2}\sin v - \sin\tfrac{u}{2}\sin 2v \\ z(u,v) &= \sin\tfrac{u}{2}\sin v + \cos\tfrac{u}{2}\sin 2v \end{aligned}`,
+    meaning: '',
+  },
+  lissajous: {
+    id: 'lissajous',
+    shortKey: '0',
+    tabLabel: '3D Lissajous Knot',
+    title: '3D Lissajous Harmonic Knot',
+    accentHex: '#22D3EE',
+    latex: String.raw`\vec{r}(t) = \bigl(\sin(at + \delta_x),\; \sin(bt + \delta_y),\; \sin(ct)\bigr)`,
+    meaning: '',
+  },
+  superformula: {
+    id: 'superformula',
+    shortKey: '-',
+    tabLabel: '3D Superformula',
+    title: 'Gielis 3D Superformula · Organic Geometry',
+    accentHex: '#FB7185',
+    latex: String.raw`r(\theta) = \left(\left|\cos\frac{m\theta}{4}\right|^{n_2} + \left|\sin\frac{m\theta}{4}\right|^{n_3}\right)^{-1/n_1}`,
+    meaning: '',
+  },
+  pendulum: {
+    id: 'pendulum',
+    shortKey: '=',
+    tabLabel: 'Double Pendulum',
+    title: 'Double Pendulum · Chaotic Swarm (48×)',
+    accentHex: '#34D399',
+    latex: String.raw`\frac{d}{dt}\!\left(\frac{\partial \mathcal{L}}{\partial \dot{\theta}_i}\right) - \frac{\partial \mathcal{L}}{\partial \theta_i} = 0, \quad \mathcal{L} = T(\theta,\dot{\theta}) - V(\theta)`,
+    meaning: '',
   },
 };

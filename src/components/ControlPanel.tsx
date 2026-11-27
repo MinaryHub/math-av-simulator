@@ -11,7 +11,13 @@ import {
   X,
 } from 'lucide-react';
 import { UI_I18N, type Language } from '../i18n/translations';
-import { CHLADNI_PRESETS, GOLDEN_ANGLE_DEG, JULIA_PRESETS } from '../math/formulas';
+import {
+  CHLADNI_PRESETS,
+  GOLDEN_ANGLE_DEG,
+  JULIA_PRESETS,
+  LISSAJOUS_PRESETS,
+  SUPERFORMULA_PRESETS,
+} from '../math/formulas';
 import type {
   FormulaMode,
   FourierPreset,
@@ -45,6 +51,7 @@ interface ControlPanelProps {
   onResetLorenzDefaults: () => void;
   onClearFourierTrail: () => void;
   onBurstChladni: () => void;
+  onDropPendulumSwarm: () => void;
   onWaveCanvasReady: (canvas: HTMLCanvasElement | null) => void;
 }
 
@@ -74,6 +81,7 @@ export function ControlPanel({
   onResetLorenzDefaults,
   onClearFourierTrail,
   onBurstChladni,
+  onDropPendulumSwarm,
   onWaveCanvasReady,
 }: ControlPanelProps) {
   const waveRef = useRef<HTMLCanvasElement | null>(null);
@@ -626,7 +634,7 @@ export function ControlPanel({
           </div>
         )}
 
-        {/* 6. GPU FRACTAL (JULIA & MANDELBROT) */}
+        {/* 6. GPU FRACTAL */}
         {mode === 'fractal' && (
           <div className="flex flex-col gap-3">
             <div className="grid grid-cols-2 gap-1.5">
@@ -926,6 +934,359 @@ export function ControlPanel({
                 {ui.chladniReseed}
               </button>
             </div>
+          </div>
+        )}
+
+        {/* 9. FIGURE-8 KLEIN BOTTLE */}
+        {mode === 'klein' && (
+          <div className="flex flex-col gap-3">
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => onUpdateParams({ kleinMorph: 0 })}
+                className={`glass-btn py-1.5 px-2 rounded-lg text-xs cursor-pointer ${
+                  params.kleinMorph < 0.2 ? 'tab-active' : 'text-slate-300'
+                }`}
+              >
+                {ui.kleinTorusBtn}
+              </button>
+              <button
+                type="button"
+                onClick={() => onUpdateParams({ kleinMorph: 1 })}
+                className={`glass-btn py-1.5 px-2 rounded-lg text-xs cursor-pointer ${
+                  params.kleinMorph > 0.8 ? 'tab-active' : 'text-slate-300'
+                }`}
+              >
+                {ui.kleinBottleBtn}
+              </button>
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <div className="flex justify-between text-xs">
+                <span className="text-slate-300">{ui.kleinMorph}</span>
+                <span className="font-mono tabular-nums text-[#C084FC]">
+                  {Math.round(params.kleinMorph * 100)}%
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.01}
+                value={params.kleinMorph}
+                onChange={(e) => onUpdateParams({ kleinMorph: parseFloat(e.target.value) })}
+                className="cyber-slider magenta"
+              />
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <div className="flex justify-between text-xs">
+                <span className="text-slate-300">{ui.kleinRadius}</span>
+                <span className="font-mono tabular-nums text-[#00F2FE]">
+                  {params.kleinRadius.toFixed(2)}
+                </span>
+              </div>
+              <input
+                type="range"
+                min={1.4}
+                max={3.4}
+                step={0.05}
+                value={params.kleinRadius}
+                onChange={(e) => onUpdateParams({ kleinRadius: parseFloat(e.target.value) })}
+                className="cyber-slider"
+              />
+            </div>
+
+            <label className="flex items-center justify-between text-xs text-slate-300 cursor-pointer">
+              <span>{ui.autoOrbit}</span>
+              <input
+                type="checkbox"
+                checked={params.kleinAutoOrbit}
+                onChange={(e) => onUpdateParams({ kleinAutoOrbit: e.target.checked })}
+                className="accent-[#C084FC] w-4 h-4 cursor-pointer"
+              />
+            </label>
+          </div>
+        )}
+
+        {/* 10. 3D LISSAJOUS KNOTS */}
+        {mode === 'lissajous' && (
+          <div className="flex flex-col gap-3">
+            <div className="grid grid-cols-2 gap-1.5">
+              {LISSAJOUS_PRESETS.map((lp, idx) => (
+                <button
+                  key={`${lp.a}-${lp.b}-${lp.c}`}
+                  type="button"
+                  onClick={() => onUpdateParams({ lissA: lp.a, lissB: lp.b, lissC: lp.c })}
+                  className="glass-btn py-1 px-2 rounded-lg text-[11px] text-slate-200 cursor-pointer"
+                >
+                  {ui.lissPresetLabels[idx]}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <div className="flex justify-between text-xs">
+                <span className="text-slate-300">{ui.lissFreqA}</span>
+                <span className="font-mono tabular-nums text-[#00F2FE]">{params.lissA}</span>
+              </div>
+              <input
+                type="range"
+                min={1}
+                max={9}
+                step={1}
+                value={params.lissA}
+                onChange={(e) => onUpdateParams({ lissA: parseInt(e.target.value, 10) })}
+                className="cyber-slider"
+              />
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <div className="flex justify-between text-xs">
+                <span className="text-slate-300">{ui.lissFreqB}</span>
+                <span className="font-mono tabular-nums text-[#FF2A85]">{params.lissB}</span>
+              </div>
+              <input
+                type="range"
+                min={1}
+                max={9}
+                step={1}
+                value={params.lissB}
+                onChange={(e) => onUpdateParams({ lissB: parseInt(e.target.value, 10) })}
+                className="cyber-slider magenta"
+              />
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <div className="flex justify-between text-xs">
+                <span className="text-slate-300">{ui.lissFreqC}</span>
+                <span className="font-mono tabular-nums text-[#22D3EE]">{params.lissC}</span>
+              </div>
+              <input
+                type="range"
+                min={1}
+                max={9}
+                step={1}
+                value={params.lissC}
+                onChange={(e) => onUpdateParams({ lissC: parseInt(e.target.value, 10) })}
+                className="cyber-slider"
+              />
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <div className="flex justify-between text-xs">
+                <span className="text-slate-300">{ui.lissPhaseSpeed}</span>
+                <span className="font-mono tabular-nums text-[#00F2FE]">
+                  {params.lissPhaseSpeed.toFixed(2)}
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={2.0}
+                step={0.05}
+                value={params.lissPhaseSpeed}
+                onChange={(e) => onUpdateParams({ lissPhaseSpeed: parseFloat(e.target.value) })}
+                className="cyber-slider"
+              />
+            </div>
+
+            <label className="flex items-center justify-between text-xs text-slate-300 cursor-pointer">
+              <span>{ui.autoOrbit}</span>
+              <input
+                type="checkbox"
+                checked={params.lissAutoOrbit}
+                onChange={(e) => onUpdateParams({ lissAutoOrbit: e.target.checked })}
+                className="accent-[#22D3EE] w-4 h-4 cursor-pointer"
+              />
+            </label>
+          </div>
+        )}
+
+        {/* 11. 3D GIELIS SUPERFORMULA */}
+        {mode === 'superformula' && (
+          <div className="flex flex-col gap-3">
+            <div className="grid grid-cols-2 gap-1.5">
+              {SUPERFORMULA_PRESETS.map((sp, idx) => (
+                <button
+                  key={`${sp.m}-${sp.n1}`}
+                  type="button"
+                  onClick={() =>
+                    onUpdateParams({
+                      superM: sp.m,
+                      superN1: sp.n1,
+                      superN23: sp.n23,
+                      superAutoMorph: false,
+                    })
+                  }
+                  className="glass-btn py-1 px-2 rounded-lg text-[11px] text-slate-200 cursor-pointer"
+                >
+                  {ui.superPresetLabels[idx]}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <div className="flex justify-between text-xs">
+                <span className="text-slate-300">{ui.superM}</span>
+                <span className="font-mono tabular-nums text-[#FB7185]">{params.superM}</span>
+              </div>
+              <input
+                type="range"
+                min={1}
+                max={16}
+                step={1}
+                value={params.superM}
+                onChange={(e) =>
+                  onUpdateParams({
+                    superM: parseInt(e.target.value, 10),
+                    superAutoMorph: false,
+                  })
+                }
+                className="cyber-slider magenta"
+              />
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <div className="flex justify-between text-xs">
+                <span className="text-slate-300">{ui.superN1}</span>
+                <span className="font-mono tabular-nums text-[#00F2FE]">
+                  {params.superN1.toFixed(2)}
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0.2}
+                max={2.2}
+                step={0.05}
+                value={params.superN1}
+                onChange={(e) =>
+                  onUpdateParams({
+                    superN1: parseFloat(e.target.value),
+                    superAutoMorph: false,
+                  })
+                }
+                className="cyber-slider"
+              />
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <div className="flex justify-between text-xs">
+                <span className="text-slate-300">{ui.superN23}</span>
+                <span className="font-mono tabular-nums text-[#00F2FE]">
+                  {params.superN23.toFixed(2)}
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0.25}
+                max={3.5}
+                step={0.05}
+                value={params.superN23}
+                onChange={(e) =>
+                  onUpdateParams({
+                    superN23: parseFloat(e.target.value),
+                    superAutoMorph: false,
+                  })
+                }
+                className="cyber-slider"
+              />
+            </div>
+
+            <label className="flex items-center justify-between text-xs text-slate-300 cursor-pointer">
+              <span>{ui.superAutoMorph}</span>
+              <input
+                type="checkbox"
+                checked={params.superAutoMorph}
+                onChange={(e) => onUpdateParams({ superAutoMorph: e.target.checked })}
+                className="accent-[#FB7185] w-4 h-4 cursor-pointer"
+              />
+            </label>
+          </div>
+        )}
+
+        {/* 12. DOUBLE PENDULUM CHAOS SWARM */}
+        {mode === 'pendulum' && (
+          <div className="flex flex-col gap-3">
+            <div className="flex flex-col gap-1">
+              <div className="flex justify-between text-xs">
+                <span className="text-slate-300">{ui.pendAngle}</span>
+                <span className="font-mono tabular-nums text-emerald-400">
+                  {params.pendAngleDeg}°
+                </span>
+              </div>
+              <input
+                type="range"
+                min={60}
+                max={178}
+                step={2}
+                value={params.pendAngleDeg}
+                onChange={(e) => onUpdateParams({ pendAngleDeg: parseInt(e.target.value, 10) })}
+                className="cyber-slider"
+              />
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <div className="flex justify-between text-xs">
+                <span className="text-slate-300">{ui.pendGravity}</span>
+                <span className="font-mono tabular-nums text-[#00F2FE]">
+                  {params.pendGravity.toFixed(1)}
+                </span>
+              </div>
+              <input
+                type="range"
+                min={2}
+                max={20}
+                step={0.5}
+                value={params.pendGravity}
+                onChange={(e) => onUpdateParams({ pendGravity: parseFloat(e.target.value) })}
+                className="cyber-slider"
+              />
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <div className="flex justify-between text-xs">
+                <span className="text-slate-300">{ui.pendMassRatio}</span>
+                <span className="font-mono tabular-nums text-[#FF2A85]">
+                  {params.pendMassRatio.toFixed(1)}×
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0.3}
+                max={3.0}
+                step={0.1}
+                value={params.pendMassRatio}
+                onChange={(e) => onUpdateParams({ pendMassRatio: parseFloat(e.target.value) })}
+                className="cyber-slider magenta"
+              />
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <div className="flex justify-between text-xs">
+                <span className="text-slate-300">{ui.pendSwarm}</span>
+                <span className="font-mono tabular-nums text-[#00F2FE]">
+                  {params.pendSwarmCount}×
+                </span>
+              </div>
+              <input
+                type="range"
+                min={1}
+                max={48}
+                step={1}
+                value={params.pendSwarmCount}
+                onChange={(e) => onUpdateParams({ pendSwarmCount: parseInt(e.target.value, 10) })}
+                className="cyber-slider"
+              />
+            </div>
+
+            <button
+              type="button"
+              onClick={onDropPendulumSwarm}
+              className="glass-btn py-1.5 px-2.5 rounded-lg text-xs text-emerald-300 cursor-pointer"
+            >
+              {ui.pendDropAgain}
+            </button>
           </div>
         )}
       </aside>

@@ -21,6 +21,10 @@ const MODES: FormulaMode[] = [
   'fractal',
   'hopf',
   'chladni',
+  'klein',
+  'lissajous',
+  'superformula',
+  'pendulum',
 ];
 
 export function TopNav({

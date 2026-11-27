@@ -1,6 +1,6 @@
 # Mathematical Cosmos — 3D Audio-Visual Simulator
 
-실시간 GPU WebGL(Three.js `ShaderMaterial` & `BufferGeometry`)과 Web Audio API 제너레이티브 사운드 엔진으로 **8가지 아름다운 수학 공식**을 인터랙티브하게 시각화하는 웹 애플리케이션입니다.
+An interactive 3D WebGL (Three.js `ShaderMaterial` & `BufferGeometry`) and Web Audio API generative sound studio visualizing **12 timeless mathematical formulas** at 60fps+ — with instant **English / 한국어** switching (`EN / 한`, shortcut `L`).
 
 <p align="center">
   <img src="./screenshots/demo-showcase.gif" alt="Mathematical Cosmos Demo Showcase" width="100%" />
@@ -8,47 +8,58 @@
 
 ---
 
-## 움직이는 시뮬레이션 미리보기 (Animated GIFs)
+## Animated Previews (GIFs)
 
-| 로렌츠 끌개 (50,000 GPU Particles) | 푸리에 주전원 (Harmonic Epicycles) | 클라드니 음향 공명 (36,000 Particles) |
-| :---: | :---: | :---: |
-| ![Lorenz Attractor 50K](./screenshots/lorenz-50k.gif) | ![Fourier Epicycles](./screenshots/fourier-epicycles.gif) | ![Chladni Resonance](./screenshots/chladni-resonance.gif) |
+| Lorenz Attractor (50K GPU) | Fourier Epicycles | Chladni Resonance (36K) | Double Pendulum Swarm (48×) |
+| :---: | :---: | :---: | :---: |
+| ![Lorenz 50K](./screenshots/lorenz-50k.gif) | ![Fourier Epicycles](./screenshots/fourier-epicycles.gif) | ![Chladni Resonance](./screenshots/chladni-resonance.gif) | ![Double Pendulum Chaos](./screenshots/pendulum-chaos.gif) |
 
 ---
 
-## 구현된 8가지 수학 세계 (단축키 `1`–`8`)
+## 12 Interactive Mathematical Worlds (Shortcuts `1`–`9`, `0`, `-`, `=`)
 
-| 1. 리만 제타 함수 임계선 $\zeta(\tfrac{1}{2}+it)$ | 2. 오일러 항등식 테일러 급수 $e^{ix}$ |
+| 1. Riemann Zeta $\zeta(\tfrac{1}{2}+it)$ | 2. Euler Identity Taylor Series $e^{ix}$ |
 | :---: | :---: |
-| ![Riemann Zeta](./screenshots/01-riemann-zeta.png) | ![Euler Taylor Series](./screenshots/02-euler-taylor.png) |
-| 비자명 영점 $(0, 0)$ 통과 시 3중 파동(Ripple)과 배음 화음 트리거 | 차수 $n$ 증가에 따라 $90^\circ$ 회전하며 $(-1, 0)$으로 수렴 |
+| ![Riemann Zeta](./screenshots/01-riemann-zeta.png) | ![Euler Taylor](./screenshots/02-euler-taylor.png) |
+| Non-trivial zero crossings trigger triple neon ripples & chords | $90^\circ$ rotating vectors spiraling onto $(-1, 0)$ |
 
-| 3. 로렌츠 끌개 (50K GPU) | 4. 푸리에 주전원 (DFT Epicycles) |
+| 3. Lorenz Attractor (50K GPU) | 4. Fourier Epicycles (DFT) |
 | :---: | :---: |
 | ![Lorenz Attractor](./screenshots/03-lorenz-attractor.png) | ![Fourier Epicycles](./screenshots/04-fourier-epicycles.png) |
-| 50,000개 파티클의 속도 색온도 변화 & $\sigma, \rho, \beta$ 실시간 제어 | 회전하는 원들의 합으로 하트·별·무한대·사각파를 합성 |
+| 50,000 velocity-colored particles with live $\sigma, \rho, \beta$ | Pure rotating circles synthesizing hearts, stars & square waves |
 
-| 5. 황금각 필로택시스 ($137.508^\circ$) | 6. 줄리아 · 만델브로트 GPU 프랙탈 |
+| 5. Golden Angle Phyllotaxis ($137.508^\circ$) | 6. Julia & Mandelbrot GPU Fractal |
 | :---: | :---: |
-| ![Golden Angle Phyllotaxis](./screenshots/05-golden-phyllotaxis.png) | ![Julia GPU Fractal](./screenshots/06-julia-fractal.png) |
-| 12,000개 씨앗의 피보나치 나선 & 발산각 상전이 관찰 | 풀스크린 GLSL 프래그먼트 셰이더 실시간 팬/줌/변형 |
+| ![Golden Phyllotaxis](./screenshots/05-golden-phyllotaxis.png) | ![Julia Fractal](./screenshots/06-julia-fractal.png) |
+| 12,000 Fibonacci dome seeds & divergence phase transitions | Real-time GLSL fragment shader with pan, zoom & live $c$ morph |
 
-| 7. 4D 호프 파이버레이션 ($S^3 \to S^2$) | 8. 클라드니 음향 공명 (36K) |
+| 7. 4D Hopf Fibration ($S^3 \to S^2$) | 8. Chladni Acoustic Standing Waves (36K) |
 | :---: | :---: |
 | ![Hopf Fibration](./screenshots/07-hopf-fibration.png) | ![Chladni Resonance](./screenshots/08-chladni-resonance.png) |
-| 4차원 초구 입체사영 중첩 토러스 & 빌라소 원 4D 회전 | 36,000개 입자가 정상파 마디선(Nodal Line)에 결정화 |
+| Stereographic 4D Villarceau tori & Clifford rotation | 36,000 luminous particles crystallizing onto nodal mandalas |
+
+| 9. Figure-8 Klein Bottle (20K) | 10. 3D Lissajous Harmonic Knots |
+| :---: | :---: |
+| ![Klein Bottle](./screenshots/09-klein-bottle.png) | ![3D Lissajous Knots](./screenshots/10-lissajous-knots.png) |
+| Non-orientable surface morphing smoothly from Torus to Klein Bottle | Coupled $(a:b:c)$ sine oscillators weaving 3D neon knots |
+
+| 11. Gielis 3D Superformula (20K) | 12. Double Pendulum Chaos Swarm (48×) |
+| :---: | :---: |
+| ![3D Superformula](./screenshots/11-superformula-3d.png) | ![Double Pendulum](./screenshots/12-double-pendulum.png) |
+| Unified natural-forms equation morphing starfish, lotus & crystals | 48 RK4 pendulums diverging via the Butterfly Effect |
 
 ---
 
-## Web Audio API 제너레이티브 사운드
-- **Lydian / Pentatonic** 스케일 기반 피아노 배음·앰비언트 신스 패드
-- 궤적의 속도·곡률에 실시간 연동되는 **로우패스 필터(LPF)** & 3.4초 프로시저럴 리버브
+## Generative Web Audio Engine & Shortcuts
+- **Lydian / Pentatonic** multi-partial piano & crystal bell harmonics + 3.4s procedural stereo hall reverb
+- Real-time **Low-Pass Filter (LPF)** cutoff & reverb wet modulated by trajectory velocity and curvature
+- **Shortcuts**: `1`–`9`, `0`, `-`, `=` (switch formula) · `Space` (play/pause) · `R` (reset camera) · `M` (toggle sound) · `L` (toggle EN/한)
 
-## 로컬 실행 & Vercel 배포
+## Run Locally & Deploy on Vercel
 
 ```bash
 npm install
 npm run dev
 ```
 
-GitHub 저장소에 푸시하면 연동된 Vercel 프로젝트가 [vercel.json](./vercel.json) 설정으로 자동 빌드 및 배포됩니다.
+Push to GitHub and import into Vercel — [vercel.json](./vercel.json) configures Vite production builds automatically.

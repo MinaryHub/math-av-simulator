@@ -63,6 +63,26 @@ const DEFAULT_PARAMS: SimulatorParams = {
   chladniVib: 1.0,
   chladniWave3D: 0.35,
   chladniAutoCycle: true,
+  // 9. Klein Bottle
+  kleinMorph: 1.0,
+  kleinRadius: 2.35,
+  kleinAutoOrbit: true,
+  // 10. 3D Lissajous Knots
+  lissA: 3,
+  lissB: 4,
+  lissC: 5,
+  lissPhaseSpeed: 0.45,
+  lissAutoOrbit: true,
+  // 11. 3D Superformula
+  superM: 7,
+  superN1: 0.35,
+  superN23: 1.7,
+  superAutoMorph: true,
+  // 12. Double Pendulum Chaos Swarm
+  pendAngleDeg: 138,
+  pendGravity: 9.8,
+  pendMassRatio: 1.0,
+  pendSwarmCount: 48,
 };
 
 const KEY_TO_MODE: Record<string, FormulaMode> = {
@@ -74,6 +94,10 @@ const KEY_TO_MODE: Record<string, FormulaMode> = {
   '6': 'fractal',
   '7': 'hopf',
   '8': 'chladni',
+  '9': 'klein',
+  '0': 'lissajous',
+  '-': 'superformula',
+  '=': 'pendulum',
 };
 
 export function App() {
@@ -194,11 +218,15 @@ export function App() {
     sceneRef.current?.burstChladniParticles(0.65);
   }, []);
 
+  const handleDropPendulumSwarm = useCallback(() => {
+    sceneRef.current?.dropPendulumSwarm();
+  }, []);
+
   const handleWaveCanvasReady = useCallback((canvas: HTMLCanvasElement | null) => {
     sceneRef.current?.setWaveCanvas(canvas);
   }, []);
 
-  // Keyboard shortcuts: 1-8 switch formulas, Space pause, R reset camera, M sound, L language
+  // Keyboard shortcuts: 1-9, 0, -, = switch formulas, Space pause, R reset camera, M sound, L language
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -268,6 +296,7 @@ export function App() {
         onResetLorenzDefaults={handleResetLorenzDefaults}
         onClearFourierTrail={handleClearFourierTrail}
         onBurstChladni={handleBurstChladni}
+        onDropPendulumSwarm={handleDropPendulumSwarm}
         onWaveCanvasReady={handleWaveCanvasReady}
       />
 

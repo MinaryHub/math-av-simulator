@@ -6,7 +6,11 @@ export type FormulaMode =
   | 'phyllotaxis'
   | 'fractal'
   | 'hopf'
-  | 'chladni';
+  | 'chladni'
+  | 'klein'
+  | 'lissajous'
+  | 'superformula'
+  | 'pendulum';
 
 export type MusicalScale = 'lydian' | 'pentatonic';
 export type FourierPreset = 'heart' | 'star' | 'infinity' | 'square';
@@ -60,6 +64,26 @@ export interface SimulatorParams {
   chladniVib: number;
   chladniWave3D: number;
   chladniAutoCycle: boolean;
+  // 9. Klein Bottle / Möbius Topology
+  kleinMorph: number; // 0 = Torus, 1 = Figure-8 Klein Bottle
+  kleinRadius: number;
+  kleinAutoOrbit: boolean;
+  // 10. 3D Lissajous Knots
+  lissA: number;
+  lissB: number;
+  lissC: number;
+  lissPhaseSpeed: number;
+  lissAutoOrbit: boolean;
+  // 11. 3D Gielis Superformula
+  superM: number;
+  superN1: number;
+  superN23: number;
+  superAutoMorph: boolean;
+  // 12. Double Pendulum Chaos Swarm
+  pendAngleDeg: number;
+  pendGravity: number;
+  pendMassRatio: number;
+  pendSwarmCount: number;
 }
 
 export interface TelemetrySnapshot {
