@@ -1,5 +1,16 @@
-export type FormulaMode = 'zeta' | 'euler' | 'lorenz';
+export type FormulaMode =
+  | 'zeta'
+  | 'euler'
+  | 'lorenz'
+  | 'fourier'
+  | 'phyllotaxis'
+  | 'fractal'
+  | 'hopf'
+  | 'chladni';
+
 export type MusicalScale = 'lydian' | 'pentatonic';
+export type FourierPreset = 'heart' | 'star' | 'infinity' | 'square';
+export type FractalType = 'julia' | 'mandelbrot';
 
 export interface ZeroEvent {
   idx: number;
@@ -9,19 +20,46 @@ export interface ZeroEvent {
 export interface SimulatorParams {
   speed: number;
   paused: boolean;
-  // Zeta
+  // 1. Riemann Zeta
   zetaT: number;
   zetaDepth3D: number;
-  // Euler
+  // 2. Euler Taylor Series
   eulerN: number;
   eulerX: number;
   eulerHeight3D: number;
   eulerAutoAnim: boolean;
-  // Lorenz
+  // 3. Lorenz Attractor
   sigma: number;
   rho: number;
   beta: number;
   lorenzAutoOrbit: boolean;
+  // 4. Fourier Epicycles
+  fourierTerms: number;
+  fourierPreset: FourierPreset;
+  fourierDepth3D: number;
+  // 5. Golden Angle Phyllotaxis
+  phylloCount: number;
+  phylloAngleDeg: number;
+  phylloDome: number;
+  phylloAutoSweep: boolean;
+  // 6. Julia / Mandelbrot GPU Fractal
+  fractalType: FractalType;
+  fractalCRe: number;
+  fractalCIm: number;
+  fractalZoom: number;
+  fractalMaxIter: number;
+  fractalAutoMorph: boolean;
+  // 7. Hopf Fibration (4D Hypersphere S^3 -> S^2)
+  hopfFibers: number;
+  hopfLayers: number;
+  hopfRot4D: number;
+  hopfAutoOrbit: boolean;
+  // 8. Chladni Acoustic Resonance (36K Particles)
+  chladniN: number;
+  chladniM: number;
+  chladniVib: number;
+  chladniWave3D: number;
+  chladniAutoCycle: boolean;
 }
 
 export interface TelemetrySnapshot {
@@ -36,6 +74,7 @@ export interface TelemetrySnapshot {
 
 export interface FormulaMeta {
   id: FormulaMode;
+  shortKey: string;
   tabLabel: string;
   title: string;
   accentHex: string;

@@ -3,22 +3,64 @@ import { GenerativeAudioEngine } from './audio/GenerativeAudioEngine';
 import { ControlPanel } from './components/ControlPanel';
 import { FormulaCard } from './components/FormulaCard';
 import { TopNav } from './components/TopNav';
+import { GOLDEN_ANGLE_DEG } from './math/formulas';
 import { MathScene } from './three/MathScene';
 import type { FormulaMode, MusicalScale, SimulatorParams, TelemetrySnapshot } from './types';
 
 const DEFAULT_PARAMS: SimulatorParams = {
   speed: 1.0,
   paused: false,
+  // 1. Riemann Zeta
   zetaT: 11.8,
   zetaDepth3D: 0.35,
+  // 2. Euler Taylor Series
   eulerN: 14,
   eulerX: Math.PI,
   eulerHeight3D: 0.0,
   eulerAutoAnim: true,
+  // 3. Lorenz Attractor
   sigma: 10.0,
   rho: 28.0,
   beta: 8 / 3,
   lorenzAutoOrbit: true,
+  // 4. Fourier Epicycles
+  fourierTerms: 16,
+  fourierPreset: 'heart',
+  fourierDepth3D: 0.0,
+  // 5. Golden Angle Phyllotaxis
+  phylloCount: 6000,
+  phylloAngleDeg: GOLDEN_ANGLE_DEG,
+  phylloDome: 0.55,
+  phylloAutoSweep: false,
+  // 6. Julia / Mandelbrot GPU Fractal
+  fractalType: 'julia',
+  fractalCRe: -0.8,
+  fractalCIm: 0.156,
+  fractalZoom: 1.1,
+  fractalMaxIter: 144,
+  fractalAutoMorph: true,
+  // 7. Hopf Fibration
+  hopfFibers: 48,
+  hopfLayers: 3,
+  hopfRot4D: 0.65,
+  hopfAutoOrbit: true,
+  // 8. Chladni Acoustic Resonance
+  chladniN: 3,
+  chladniM: 5,
+  chladniVib: 1.0,
+  chladniWave3D: 0.35,
+  chladniAutoCycle: true,
+};
+
+const KEY_TO_MODE: Record<string, FormulaMode> = {
+  '1': 'zeta',
+  '2': 'euler',
+  '3': 'lorenz',
+  '4': 'fourier',
+  '5': 'phyllotaxis',
+  '6': 'fractal',
+  '7': 'hopf',
+  '8': 'chladni',
 };
 
 export function App() {
@@ -44,7 +86,6 @@ export function App() {
     reverbPct: 34,
   });
 
-  // Mount Three.js GPU Engine & Web Audio Engine once
   useEffect(() => {
     const container = glContainerRef.current;
     const hudCanvas = hudCanvasRef.current;
@@ -112,16 +153,23 @@ export function App() {
   }, []);
 
   const handleResetLorenzDefaults = useCallback(() => {
-    const defaults = { sigma: 10.0, rho: 28.0, beta: 8 / 3 };
-    handleUpdateParams(defaults);
+    handleUpdateParams({ sigma: 10.0, rho: 28.0, beta: 8 / 3 });
     sceneRef.current?.reseedLorenz();
   }, [handleUpdateParams]);
+
+  const handleClearFourierTrail = useCallback(() => {
+    sceneRef.current?.clearFourierTrail();
+  }, []);
+
+  const handleBurstChladni = useCallback(() => {
+    sceneRef.current?.burstChladniParticles(0.65);
+  }, []);
 
   const handleWaveCanvasReady = useCallback((canvas: HTMLCanvasElement | null) => {
     sceneRef.current?.setWaveCanvas(canvas);
   }, []);
 
-  // Global keyboard shortcuts (Space, 1/2/3, R, M)
+  // Keyboard shortcuts: 1-8 switch formulas, Space pause, R reset camera, M mute/unmute
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -133,12 +181,8 @@ export function App() {
           sceneRef.current?.updateParams({ paused });
           return { ...prev, paused };
         });
-      } else if (e.key === '1') {
-        handleSelectMode('zeta');
-      } else if (e.key === '2') {
-        handleSelectMode('euler');
-      } else if (e.key === '3') {
-        handleSelectMode('lorenz');
+      } else if (KEY_TO_MODE[e.key]) {
+        handleSelectMode(KEY_TO_MODE[e.key]);
       } else if (e.key === 'r' || e.key === 'R') {
         handleResetCamera();
       } else if (e.key === 'm' || e.key === 'M') {
@@ -151,12 +195,10 @@ export function App() {
 
   return (
     <main className="relative w-screen h-screen overflow-hidden bg-[#0B0F19]">
-      {/* Three.js WebGL Stage */}
       <div
         ref={glContainerRef}
         className="absolute inset-0 w-full h-full cursor-grab active:cursor-grabbing"
       />
-      {/* Synchronized 2D Vector Annotation HUD */}
       <canvas
         ref={hudCanvasRef}
         className="absolute inset-0 w-full h-full block pointer-events-none"
@@ -190,6 +232,8 @@ export function App() {
         onResetZeta={handleResetZeta}
         onReplayEuler={handleReplayEuler}
         onResetLorenzDefaults={handleResetLorenzDefaults}
+        onClearFourierTrail={handleClearFourierTrail}
+        onBurstChladni={handleBurstChladni}
         onWaveCanvasReady={handleWaveCanvasReady}
       />
 

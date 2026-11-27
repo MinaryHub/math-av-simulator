@@ -9,14 +9,23 @@ interface TopNavProps {
   onSelectMode: (mode: FormulaMode) => void;
 }
 
-const MODES: FormulaMode[] = ['zeta', 'euler', 'lorenz'];
+const MODES: FormulaMode[] = [
+  'zeta',
+  'euler',
+  'lorenz',
+  'fourier',
+  'phyllotaxis',
+  'fractal',
+  'hopf',
+  'chladni',
+];
 
 export function TopNav({ mode, fps, statusText, onSelectMode }: TopNavProps) {
   return (
-    <header className="fixed top-3 left-3 z-20 flex flex-col gap-2 max-w-[calc(100vw-88px)] sm:max-w-xl pointer-events-auto">
+    <header className="fixed top-3 left-3 z-20 flex flex-col gap-2 max-w-[calc(100vw-88px)] sm:max-w-[calc(100vw-340px)] pointer-events-auto">
       <nav
         aria-label="수식 시뮬레이션 모드 선택"
-        className="glass-panel rounded-2xl p-1.5 flex items-center gap-1 overflow-x-auto whitespace-nowrap"
+        className="glass-panel rounded-2xl p-1.5 flex items-center gap-1 overflow-x-auto thin-scroll whitespace-nowrap"
       >
         {MODES.map((m) => {
           const meta = FORMULA_CATALOG[m];
@@ -26,8 +35,9 @@ export function TopNav({ mode, fps, statusText, onSelectMode }: TopNavProps) {
               key={m}
               id={`tab-${m}`}
               type="button"
+              title={`${meta.title} (단축키 ${meta.shortKey})`}
               onClick={() => onSelectMode(m)}
-              className={`glass-btn px-3 py-1.5 rounded-xl text-xs font-medium tracking-wide flex items-center gap-1.5 cursor-pointer ${
+              className={`glass-btn px-2.5 py-1.5 rounded-xl text-xs font-medium tracking-wide flex items-center gap-1.5 cursor-pointer shrink-0 ${
                 active ? 'tab-active' : 'text-slate-300'
               }`}
             >
@@ -46,7 +56,7 @@ export function TopNav({ mode, fps, statusText, onSelectMode }: TopNavProps) {
           <Activity className="w-3 h-3 text-emerald-400" />
           <span>{fps} FPS</span>
         </span>
-        <span className="glass-panel px-2.5 py-1 rounded-lg text-[#00F2FE] truncate max-w-[230px] sm:max-w-sm">
+        <span className="glass-panel px-2.5 py-1 rounded-lg text-[#00F2FE] truncate max-w-[230px] sm:max-w-md">
           {statusText}
         </span>
       </div>

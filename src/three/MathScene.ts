@@ -1,7 +1,13 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { GenerativeAudioEngine } from '../audio/GenerativeAudioEngine';
-import { computeZetaCritical, KNOWN_RIEMANN_ZEROS } from '../math/formulas';
+import {
+  CHLADNI_PRESETS,
+  computeZetaCritical,
+  getFourierCoeffs,
+  hopfFiberPoint,
+  KNOWN_RIEMANN_ZEROS,
+} from '../math/formulas';
 import type { FormulaMode, SimulatorParams, TelemetrySnapshot, ZeroEvent } from '../types';
 
 interface ZetaPoint {
@@ -48,6 +54,16 @@ const PARTICLE_FRAG = /* glsl */ `
     if (uColorMode == 1) {
       return mix(vec3(0.28, 0.45, 0.72), vec3(0.0, 0.95, 1.0), t);
     }
+    if (uColorMode == 2) {
+      // Golden Angle Phyllotaxis: Deep Emerald-Cyan -> Cyber Cyan -> Warm Amber Gold -> Magenta Core
+      vec3 g0 = vec3(0.04, 0.36, 0.62);
+      vec3 g1 = vec3(0.00, 0.95, 1.00);
+      vec3 g2 = vec3(0.98, 0.68, 0.14);
+      vec3 g3 = vec3(1.00, 0.22, 0.56);
+      if (t < 0.36) return mix(g0, g1, t / 0.36);
+      if (t < 0.74) return mix(g1, g2, (t - 0.36) / 0.38);
+      return mix(g2, g3, (t - 0.74) / 0.26);
+    }
     vec3 c0 = vec3(0.23, 0.16, 0.80); // deep violet
     vec3 c1 = vec3(0.00, 0.72, 0.92); // ocean cyan
     vec3 c2 = vec3(0.00, 0.95, 1.00); // cyber cyan #00F2FE
@@ -68,6 +84,92 @@ const PARTICLE_FRAG = /* glsl */ `
     vec3 col = heatColor(clamp(vHeat, 0.0, 1.0));
     col += vec3(0.45, 0.55, 0.65) * core;
     gl_FragColor = vec4(col, glow * uAlpha);
+  }
+`;
+
+// Real-time GPU Fragment Shader for Smooth Bioluminescent Julia & Mandelbrot Fractals
+const FRACTAL_VERT = /* glsl */ `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = vec4(position.xy, 0.0, 1.0);
+  }
+`;
+
+const FRACTAL_FRAG = /* glsl */ `
+  precision highp float;
+  varying vec2 vUv;
+
+  uniform vec2 uResolution;
+  uniform vec2 uCenter;
+  uniform vec2 uC;
+  uniform float uZoom;
+  uniform float uTime;
+  uniform int uMode; // 0 = Julia, 1 = Mandelbrot
+  uniform int uMaxIter;
+
+  vec3 neonPalette(float t) {
+    vec3 obsidian = vec3(0.043, 0.059, 0.098);
+    vec3 indigo   = vec3(0.16, 0.11, 0.56);
+    vec3 cyan     = vec3(0.00, 0.95, 1.00);
+    vec3 magenta  = vec3(1.00, 0.16, 0.52);
+    vec3 white    = vec3(0.95, 0.98, 1.00);
+
+    float p = fract(t);
+    if (p < 0.25) return mix(obsidian, indigo, p / 0.25);
+    if (p < 0.55) return mix(indigo, cyan, (p - 0.25) / 0.30);
+    if (p < 0.82) return mix(cyan, magenta, (p - 0.55) / 0.27);
+    return mix(magenta, white, (p - 0.82) / 0.18);
+  }
+
+  void main() {
+    vec2 aspect = vec2(uResolution.x / max(1.0, uResolution.y), 1.0);
+    vec2 p = (vUv - 0.5) * 2.0 * aspect;
+    vec2 coord = uCenter + p * (1.55 / max(0.25, uZoom));
+
+    vec2 z = (uMode == 0) ? coord : vec2(0.0);
+    vec2 c = (uMode == 0) ? uC : coord;
+
+    float iter = 0.0;
+    float maxIt = float(uMaxIter);
+    float trap = 1e6;
+    bool escaped = false;
+
+    for (int i = 0; i < 320; i++) {
+      if (i >= uMaxIter) break;
+      float x = z.x * z.x - z.y * z.y + c.x;
+      float y = 2.0 * z.x * z.y + c.y;
+      z = vec2(x, y);
+      float m2 = dot(z, z);
+      trap = min(trap, abs(z.x * z.y) + 0.08 * m2);
+      if (m2 > 256.0) {
+        // Smooth normalized iteration count (eliminates banding!)
+        float logZn = log(m2) * 0.5;
+        float nu = log(logZn / log(2.0)) / log(2.0);
+        iter = float(i) + 1.0 - nu;
+        escaped = true;
+        break;
+      }
+    }
+
+    vec3 col;
+    if (!escaped) {
+      // Interior deep obsidian with subtle bioluminescent orbit-trap glow
+      float glow = exp(-trap * 7.5);
+      col = vec3(0.043, 0.059, 0.098) + vec3(0.0, 0.32, 0.45) * glow * 0.55;
+    } else {
+      float norm = iter / maxIt;
+      float wave = pow(norm, 0.58) * 2.6 + uTime * 0.035;
+      col = neonPalette(wave);
+      // Enhance bright filaments right near the fractal boundary
+      float edgeBoost = smoothstep(0.0, 0.35, norm);
+      col *= (0.32 + 0.92 * edgeBoost);
+      col += vec3(0.0, 0.95, 1.0) * exp(-trap * 9.0) * 0.16;
+    }
+
+    // Subtle cinematic vignette
+    float vig = 1.0 - dot(vUv - 0.5, vUv - 0.5) * 0.55;
+    gl_FragColor = vec4(col * vig, 1.0);
   }
 `;
 
@@ -124,6 +226,13 @@ function createAxisLines(extent: number, includeZ: boolean): THREE.LineSegments 
 
 const MAX_ZETA_POINTS = 2600;
 const LORENZ_COUNT = 50000;
+const MAX_FOURIER_CIRCLES = 32;
+const MAX_FOURIER_TRAIL = 900;
+const MAX_PHYLLO_SEEDS = 12000;
+const MAX_HOPF_FIBERS = 72;
+const HOPF_RING_SEGS = 72;
+const HOPF_BEADS_PER_FIBER = 18;
+const CHLADNI_COUNT = 36000;
 const MAX_RIPPLE_RINGS = 18;
 const RIPPLE_SEGMENTS = 64;
 
@@ -136,6 +245,11 @@ export class MathScene {
   private camera: THREE.PerspectiveCamera;
   private controls: OrbitControls;
   private audio: GenerativeAudioEngine;
+
+  // Dedicated fullscreen orthographic pass for GPU Fractal Fragment Shader
+  private fractalScene = new THREE.Scene();
+  private fractalCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  private fractalMat!: THREE.ShaderMaterial;
 
   private mode: FormulaMode = 'zeta';
   private params: SimulatorParams;
@@ -154,13 +268,17 @@ export class MathScene {
   private lastTelemetryEmit = 0;
   private isUserDragging = false;
 
-  // Groups per formula
+  // Groups per 3D formula
   private zetaGroup = new THREE.Group();
   private eulerGroup = new THREE.Group();
   private lorenzGroup = new THREE.Group();
+  private fourierGroup = new THREE.Group();
+  private phylloGroup = new THREE.Group();
+  private hopfGroup = new THREE.Group();
+  private chladniGroup = new THREE.Group();
   private rippleGroup = new THREE.Group();
 
-  // --- Zeta buffers ---
+  // 1. Zeta buffers
   private zetaPoints: ZetaPoint[] = [];
   private zetaT = 11.8;
   private zetaLastZeroIdx = -1;
@@ -169,7 +287,7 @@ export class MathScene {
   private zetaGlowGeo!: THREE.BufferGeometry;
   private zetaBeaconGeo!: THREE.BufferGeometry;
 
-  // --- Euler buffers ---
+  // 2. Euler buffers
   private eulerAnimProgress = 0;
   private eulerLastCompletedK = -1;
   private eulerLineGeo!: THREE.BufferGeometry;
@@ -178,7 +296,7 @@ export class MathScene {
   private eulerGuideGeo!: THREE.BufferGeometry;
   private eulerBeaconGeo!: THREE.BufferGeometry;
 
-  // --- Lorenz 50,000-particle buffers ---
+  // 3. Lorenz 50,000-particle buffers
   private lorenzPos = new Float32Array(LORENZ_COUNT * 3);
   private lorenzRenderPos = new Float32Array(LORENZ_COUNT * 3);
   private lorenzHeat = new Float32Array(LORENZ_COUNT);
@@ -188,11 +306,52 @@ export class MathScene {
   private lorenzProbeLineGeo!: THREE.BufferGeometry;
   private lorenzProbeBeaconGeo!: THREE.BufferGeometry;
 
-  // --- Pooled 3D shockwave ripples ---
+  // 4. Fourier Epicycles buffers
+  private fourierTime = 0;
+  private fourierLastCycle = 0;
+  private fourierTrail: Array<[number, number, number]> = [];
+  private fourierCircles: THREE.LineLoop[] = [];
+  private fourierArmGeo!: THREE.BufferGeometry;
+  private fourierPathGeo!: THREE.BufferGeometry;
+  private fourierGlowGeo!: THREE.BufferGeometry;
+  private fourierBeaconGeo!: THREE.BufferGeometry;
+
+  // 5. Golden Angle Phyllotaxis buffers (12,000 seeds)
+  private phylloGeo!: THREE.BufferGeometry;
+  private phylloWaveRadius = 0;
+  private phylloLastFibIdx = -1;
+
+  // 6. GPU Fractal interactive state
+  private fractalPanX = 0;
+  private fractalPanY = 0;
+  private fractalWheelMult = 1.0;
+  private fractalOrbitAngle = 0.72;
+  private fractalDragActive = false;
+  private fractalLastPtrX = 0;
+  private fractalLastPtrY = 0;
+  private fractalLastNoteAngle = 0;
+
+  // 7. 4D Hopf Fibration buffers
+  private hopfRotAngle = 0;
+  private hopfBeadPhase = 0;
+  private hopfLines: THREE.LineLoop[] = [];
+  private hopfBeadsGeo!: THREE.BufferGeometry;
+  private hopfLastChimePhase = 0;
+
+  // 8. Chladni Acoustic Standing Wave buffers (36,000 particles)
+  private chladniXY = new Float32Array(CHLADNI_COUNT * 2);
+  private chladniPos = new Float32Array(CHLADNI_COUNT * 3);
+  private chladniHeat = new Float32Array(CHLADNI_COUNT);
+  private chladniGeo!: THREE.BufferGeometry;
+  private chladniCycleTimer = 0;
+  private chladniPresetIdx = 0;
+  private chladniActiveN = 3;
+  private chladniActiveM = 5;
+
+  // Pooled 3D ripples
   private ripples: RippleWave[] = [];
   private rippleMeshes: Array<{ line: THREE.LineLoop; points: THREE.Points }> = [];
 
-  // Reusable projection vector
   private projVec = new THREE.Vector3();
 
   constructor(
@@ -210,8 +369,9 @@ export class MathScene {
     this.audio = audio;
     this.params = { ...initialParams };
     this.onTelemetry = onTelemetry;
+    this.chladniActiveN = initialParams.chladniN;
+    this.chladniActiveM = initialParams.chladniM;
 
-    // Three.js Renderer
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
       alpha: false,
@@ -224,16 +384,14 @@ export class MathScene {
     this.renderer.domElement.style.height = '100%';
     this.container.appendChild(this.renderer.domElement);
 
-    // Scene & Camera
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(46, 1, 0.1, 160);
 
-    // OrbitControls
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.065;
-    this.controls.minDistance = 2.2;
-    this.controls.maxDistance = 28.0;
+    this.controls.minDistance = 2.0;
+    this.controls.maxDistance = 30.0;
     this.controls.addEventListener('start', () => {
       this.isUserDragging = true;
     });
@@ -241,27 +399,50 @@ export class MathScene {
       this.isUserDragging = false;
     });
 
-    // Build GPU scenes
+    // Build all 8 mathematical worlds
     this.buildStarfield();
     this.buildZetaScene();
     this.buildEulerScene();
     this.buildLorenzScene();
+    this.buildFourierScene();
+    this.buildPhyllotaxisScene();
+    this.buildFractalScene();
+    this.buildHopfScene();
+    this.buildChladniScene();
     this.buildRipplePool();
 
-    this.scene.add(this.zetaGroup, this.eulerGroup, this.lorenzGroup, this.rippleGroup);
+    this.scene.add(
+      this.zetaGroup,
+      this.eulerGroup,
+      this.lorenzGroup,
+      this.fourierGroup,
+      this.phylloGroup,
+      this.hopfGroup,
+      this.chladniGroup,
+      this.rippleGroup
+    );
 
-    // Resize handling
+    // Bind events (including fractal pan/zoom)
     this.handleResize = this.handleResize.bind(this);
     this.handleDoubleClick = this.handleDoubleClick.bind(this);
+    this.handlePointerDown = this.handlePointerDown.bind(this);
+    this.handlePointerMove = this.handlePointerMove.bind(this);
+    this.handlePointerUp = this.handlePointerUp.bind(this);
+    this.handleWheel = this.handleWheel.bind(this);
+
     window.addEventListener('resize', this.handleResize);
-    this.renderer.domElement.addEventListener('dblclick', this.handleDoubleClick);
+    const dom = this.renderer.domElement;
+    dom.addEventListener('dblclick', this.handleDoubleClick);
+    dom.addEventListener('pointerdown', this.handlePointerDown);
+    dom.addEventListener('pointermove', this.handlePointerMove);
+    dom.addEventListener('pointerup', this.handlePointerUp);
+    dom.addEventListener('pointercancel', this.handlePointerUp);
+    dom.addEventListener('wheel', this.handleWheel, { passive: false });
     this.handleResize();
 
-    // Start in Zeta mode with a dramatic pre-drawn spiral about to pierce Zero #1
     this.resetZeta(11.8);
     this.setMode('zeta');
 
-    // Kick off 60fps loop
     this.loop = this.loop.bind(this);
     this.rafId = requestAnimationFrame(this.loop);
   }
@@ -271,18 +452,36 @@ export class MathScene {
   }
 
   public updateParams(next: Partial<SimulatorParams>): void {
-    const prevDepth = this.params.zetaDepth3D;
-    const prevEuler3D = this.params.eulerHeight3D;
+    const prev = this.params;
     this.params = { ...this.params, ...next };
 
-    if (next.zetaDepth3D !== undefined && Math.abs(next.zetaDepth3D - prevDepth) > 0.001 && this.mode === 'zeta') {
+    if (next.zetaDepth3D !== undefined && Math.abs(next.zetaDepth3D - prev.zetaDepth3D) > 0.001 && this.mode === 'zeta') {
       this.resetCamera();
     }
-    if (next.eulerHeight3D !== undefined && Math.abs(next.eulerHeight3D - prevEuler3D) > 0.001 && this.mode === 'euler') {
+    if (next.eulerHeight3D !== undefined && Math.abs(next.eulerHeight3D - prev.eulerHeight3D) > 0.001 && this.mode === 'euler') {
       this.resetCamera();
     }
     if (next.eulerAutoAnim === false) {
       this.eulerAnimProgress = this.params.eulerN + 1;
+    }
+    if (next.fourierPreset !== undefined && next.fourierPreset !== prev.fourierPreset) {
+      this.fourierTrail = [];
+      this.fourierTime = 0;
+    }
+    if (next.fourierDepth3D !== undefined && Math.abs(next.fourierDepth3D - prev.fourierDepth3D) > 0.001 && this.mode === 'fourier') {
+      this.resetCamera();
+    }
+    if (next.fractalType !== undefined && next.fractalType !== prev.fractalType) {
+      this.fractalPanX = next.fractalType === 'mandelbrot' ? -0.55 : 0;
+      this.fractalPanY = 0;
+      this.fractalWheelMult = 1.0;
+    }
+    if (next.chladniN !== undefined || next.chladniM !== undefined) {
+      this.chladniActiveN = this.params.chladniN;
+      this.chladniActiveM = this.params.chladniM;
+      this.burstChladniParticles(0.18);
+      const pitch = Math.min(0.92, 0.15 + ((this.chladniActiveN + this.chladniActiveM) / 20) * 0.72);
+      this.audio.triggerNote(pitch, 0.75, 0, true);
     }
   }
 
@@ -291,15 +490,33 @@ export class MathScene {
     this.zetaGroup.visible = mode === 'zeta';
     this.eulerGroup.visible = mode === 'euler';
     this.lorenzGroup.visible = mode === 'lorenz';
+    this.fourierGroup.visible = mode === 'fourier';
+    this.phylloGroup.visible = mode === 'phyllotaxis';
+    this.hopfGroup.visible = mode === 'hopf';
+    this.chladniGroup.visible = mode === 'chladni';
+    this.controls.enabled = mode !== 'fractal';
     this.ripples = [];
+
     if (mode === 'euler') {
       this.eulerAnimProgress = 0;
       this.eulerLastCompletedK = -1;
+    } else if (mode === 'fourier') {
+      this.fourierTrail = [];
+      this.fourierTime = 0;
+    } else if (mode === 'chladni') {
+      this.burstChladniParticles(0.32);
     }
     this.resetCamera();
   }
 
   public resetCamera(): void {
+    if (this.mode === 'fractal') {
+      this.fractalPanX = this.params.fractalType === 'mandelbrot' ? -0.55 : 0;
+      this.fractalPanY = 0;
+      this.fractalWheelMult = 1.0;
+      return;
+    }
+
     if (this.mode === 'zeta') {
       const has3D = this.params.zetaDepth3D > 0.04;
       this.controls.target.set(0.45, 0, 0);
@@ -308,9 +525,22 @@ export class MathScene {
       const has3D = this.params.eulerHeight3D > 0.04;
       this.controls.target.set(0.25, 0.55, 0);
       this.camera.position.set(has3D ? 2.9 : 0.25, has3D ? 2.6 : 0.55, has3D ? 5.9 : 6.8);
-    } else {
+    } else if (this.mode === 'lorenz') {
       this.controls.target.set(0, 0, 0);
       this.camera.position.set(6.4, 3.1, 8.8);
+    } else if (this.mode === 'fourier') {
+      const has3D = this.params.fourierDepth3D > 0.05;
+      this.controls.target.set(0.2, 0, 0);
+      this.camera.position.set(has3D ? 4.4 : 0.2, has3D ? 2.2 : 0, has3D ? 7.4 : 7.6);
+    } else if (this.mode === 'phyllotaxis') {
+      this.controls.target.set(0, 0, 0);
+      this.camera.position.set(0, 3.4, 7.6);
+    } else if (this.mode === 'hopf') {
+      this.controls.target.set(0, 0, 0);
+      this.camera.position.set(6.2, 3.6, 6.8);
+    } else if (this.mode === 'chladni') {
+      this.controls.target.set(0, 0, 0);
+      this.camera.position.set(0.0, 5.2, 4.9);
     }
     this.controls.update();
   }
@@ -343,6 +573,24 @@ export class MathScene {
     this.eulerAnimProgress = 0;
     this.eulerLastCompletedK = -1;
     this.ripples = [];
+  }
+
+  public clearFourierTrail(): void {
+    this.fourierTrail = [];
+    this.fourierTime = 0;
+  }
+
+  public burstChladniParticles(amount = 0.45): void {
+    for (let i = 0; i < CHLADNI_COUNT; i++) {
+      const i2 = i * 2;
+      if (Math.random() < amount) {
+        this.chladniXY[i2] = Math.random() * 2 - 1;
+        this.chladniXY[i2 + 1] = Math.random() * 2 - 1;
+      } else {
+        this.chladniXY[i2] = Math.max(-1, Math.min(1, this.chladniXY[i2] + (Math.random() - 0.5) * 0.25));
+        this.chladniXY[i2 + 1] = Math.max(-1, Math.min(1, this.chladniXY[i2 + 1] + (Math.random() - 0.5) * 0.25));
+      }
+    }
   }
 
   public reseedLorenz(): void {
@@ -391,7 +639,7 @@ export class MathScene {
   }
 
   // =========================================================================
-  // SCENE BUILDERS
+  // SCENE BUILDERS (ALL 8 FORMULAS)
   // =========================================================================
   private buildStarfield(): void {
     const count = 1400;
@@ -409,8 +657,7 @@ export class MathScene {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     geo.setAttribute('aHeat', new THREE.BufferAttribute(heat, 1));
-    const stars = new THREE.Points(geo, createParticleMaterial(28.0, 0.24, 1));
-    this.scene.add(stars);
+    this.scene.add(new THREE.Points(geo, createParticleMaterial(28.0, 0.24, 1)));
   }
 
   private buildZetaScene(): void {
@@ -418,28 +665,27 @@ export class MathScene {
     this.zetaGroup.add(createCircleLine(1.0, 0x00f2fe, 0.18));
     this.zetaGroup.add(createCircleLine(2.0, 0x7361d9, 0.1));
 
-    // Spiral trajectory line
     this.zetaLineGeo = new THREE.BufferGeometry();
-    const pos = new Float32Array(MAX_ZETA_POINTS * 3);
-    const col = new Float32Array(MAX_ZETA_POINTS * 3);
-    const posAttr = new THREE.BufferAttribute(pos, 3);
+    const posAttr = new THREE.BufferAttribute(new Float32Array(MAX_ZETA_POINTS * 3), 3);
     posAttr.setUsage(THREE.DynamicDrawUsage);
-    const colAttr = new THREE.BufferAttribute(col, 3);
+    const colAttr = new THREE.BufferAttribute(new Float32Array(MAX_ZETA_POINTS * 3), 3);
     colAttr.setUsage(THREE.DynamicDrawUsage);
     this.zetaLineGeo.setAttribute('position', posAttr);
     this.zetaLineGeo.setAttribute('color', colAttr);
     this.zetaLineGeo.setDrawRange(0, 0);
+    this.zetaGroup.add(
+      new THREE.Line(
+        this.zetaLineGeo,
+        new THREE.LineBasicMaterial({
+          vertexColors: true,
+          transparent: true,
+          opacity: 0.92,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      )
+    );
 
-    const lineMat = new THREE.LineBasicMaterial({
-      vertexColors: true,
-      transparent: true,
-      opacity: 0.92,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    this.zetaGroup.add(new THREE.Line(this.zetaLineGeo, lineMat));
-
-    // Volumetric glow ribbon sprites
     this.zetaGlowGeo = new THREE.BufferGeometry();
     const gPos = new THREE.BufferAttribute(new Float32Array(MAX_ZETA_POINTS * 3), 3);
     gPos.setUsage(THREE.DynamicDrawUsage);
@@ -450,7 +696,6 @@ export class MathScene {
     this.zetaGlowGeo.setDrawRange(0, 0);
     this.zetaGroup.add(new THREE.Points(this.zetaGlowGeo, createParticleMaterial(56.0, 0.24, 0)));
 
-    // Head comet + origin beacon
     this.zetaBeaconGeo = new THREE.BufferGeometry();
     this.zetaBeaconGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
     this.zetaBeaconGeo.setAttribute('aHeat', new THREE.BufferAttribute(new Float32Array([0.96, 0.78]), 1));
@@ -461,7 +706,6 @@ export class MathScene {
     this.eulerGroup.add(createAxisLines(3.8, true));
     this.eulerGroup.add(createCircleLine(1.0, 0x00f2fe, 0.42, 96));
 
-    // Arc from 0 to x
     this.eulerArcGeo = new THREE.BufferGeometry();
     this.eulerArcGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(65 * 3), 3));
     this.eulerGroup.add(
@@ -477,11 +721,9 @@ export class MathScene {
       )
     );
 
-    // Taylor vector polyline
-    const maxVerts = 32;
     this.eulerLineGeo = new THREE.BufferGeometry();
-    this.eulerLineGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(maxVerts * 3), 3));
-    this.eulerLineGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(maxVerts * 3), 3));
+    this.eulerLineGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(32 * 3), 3));
+    this.eulerLineGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(32 * 3), 3));
     this.eulerGroup.add(
       new THREE.Line(
         this.eulerLineGeo,
@@ -495,15 +737,12 @@ export class MathScene {
       )
     );
 
-    // Volumetric laser beam bloom along vectors
-    const maxBeam = 1200;
     this.eulerBeamGeo = new THREE.BufferGeometry();
-    this.eulerBeamGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(maxBeam * 3), 3));
-    this.eulerBeamGeo.setAttribute('aHeat', new THREE.BufferAttribute(new Float32Array(maxBeam), 1));
+    this.eulerBeamGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(1200 * 3), 3));
+    this.eulerBeamGeo.setAttribute('aHeat', new THREE.BufferAttribute(new Float32Array(1200), 1));
     this.eulerBeamGeo.setDrawRange(0, 0);
     this.eulerGroup.add(new THREE.Points(this.eulerBeamGeo, createParticleMaterial(54.0, 0.3, 0)));
 
-    // Error convergence guide line
     this.eulerGuideGeo = new THREE.BufferGeometry();
     this.eulerGuideGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
     this.eulerGroup.add(
@@ -519,7 +758,6 @@ export class MathScene {
       )
     );
 
-    // Target e^{ix} + Tip beacons
     this.eulerBeaconGeo = new THREE.BufferGeometry();
     this.eulerBeaconGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
     this.eulerBeaconGeo.setAttribute('aHeat', new THREE.BufferAttribute(new Float32Array([0.92, 0.98]), 1));
@@ -534,11 +772,8 @@ export class MathScene {
     heatAttr.setUsage(THREE.DynamicDrawUsage);
     this.lorenzGeo.setAttribute('position', posAttr);
     this.lorenzGeo.setAttribute('aHeat', heatAttr);
+    this.lorenzGroup.add(new THREE.Points(this.lorenzGeo, createParticleMaterial(38.0, 0.44, 0)));
 
-    const points = new THREE.Points(this.lorenzGeo, createParticleMaterial(38.0, 0.44, 0));
-    this.lorenzGroup.add(points);
-
-    // Hero Audio Probe comet trail
     this.lorenzProbeLineGeo = new THREE.BufferGeometry();
     this.lorenzProbeLineGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(96 * 3), 3));
     this.lorenzProbeLineGeo.setDrawRange(0, 0);
@@ -559,8 +794,181 @@ export class MathScene {
     this.lorenzProbeBeaconGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3), 3));
     this.lorenzProbeBeaconGeo.setAttribute('aHeat', new THREE.BufferAttribute(new Float32Array([1.0]), 1));
     this.lorenzGroup.add(new THREE.Points(this.lorenzProbeBeaconGeo, createParticleMaterial(165.0, 0.98, 0)));
-
     this.reseedLorenz();
+  }
+
+  private buildFourierScene(): void {
+    this.fourierGroup.add(createAxisLines(3.6, true));
+
+    const unitCircle = new Float32Array(64 * 3);
+    for (let i = 0; i < 64; i++) {
+      const a = (i / 64) * Math.PI * 2;
+      unitCircle[i * 3] = Math.cos(a);
+      unitCircle[i * 3 + 1] = Math.sin(a);
+      unitCircle[i * 3 + 2] = 0;
+    }
+
+    for (let i = 0; i < MAX_FOURIER_CIRCLES; i++) {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(unitCircle.slice(), 3));
+      const mat = new THREE.LineBasicMaterial({
+        color: i === 0 ? 0x00f2fe : 0x38bdf8,
+        transparent: true,
+        opacity: Math.max(0.12, 0.36 - i * 0.01),
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const loop = new THREE.LineLoop(geo, mat);
+      loop.visible = false;
+      this.fourierCircles.push(loop);
+      this.fourierGroup.add(loop);
+    }
+
+    // Rotating epicycle arm chain
+    this.fourierArmGeo = new THREE.BufferGeometry();
+    this.fourierArmGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array((MAX_FOURIER_CIRCLES + 2) * 3), 3));
+    this.fourierGroup.add(
+      new THREE.Line(
+        this.fourierArmGeo,
+        new THREE.LineBasicMaterial({
+          color: 0x93e9ff,
+          transparent: true,
+          opacity: 0.85,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      )
+    );
+
+    // Traced luminous curve
+    this.fourierPathGeo = new THREE.BufferGeometry();
+    this.fourierPathGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAX_FOURIER_TRAIL * 3), 3));
+    this.fourierPathGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(MAX_FOURIER_TRAIL * 3), 3));
+    this.fourierPathGeo.setDrawRange(0, 0);
+    this.fourierGroup.add(
+      new THREE.Line(
+        this.fourierPathGeo,
+        new THREE.LineBasicMaterial({
+          vertexColors: true,
+          transparent: true,
+          opacity: 0.96,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      )
+    );
+
+    this.fourierGlowGeo = new THREE.BufferGeometry();
+    this.fourierGlowGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAX_FOURIER_TRAIL * 3), 3));
+    this.fourierGlowGeo.setAttribute('aHeat', new THREE.BufferAttribute(new Float32Array(MAX_FOURIER_TRAIL), 1));
+    this.fourierGlowGeo.setDrawRange(0, 0);
+    this.fourierGroup.add(new THREE.Points(this.fourierGlowGeo, createParticleMaterial(58.0, 0.28, 0)));
+
+    this.fourierBeaconGeo = new THREE.BufferGeometry();
+    this.fourierBeaconGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3), 3));
+    this.fourierBeaconGeo.setAttribute('aHeat', new THREE.BufferAttribute(new Float32Array([0.98]), 1));
+    this.fourierGroup.add(new THREE.Points(this.fourierBeaconGeo, createParticleMaterial(160.0, 0.98, 0)));
+  }
+
+  private buildPhyllotaxisScene(): void {
+    this.phylloGeo = new THREE.BufferGeometry();
+    const pos = new THREE.BufferAttribute(new Float32Array(MAX_PHYLLO_SEEDS * 3), 3);
+    pos.setUsage(THREE.DynamicDrawUsage);
+    const heat = new THREE.BufferAttribute(new Float32Array(MAX_PHYLLO_SEEDS), 1);
+    heat.setUsage(THREE.DynamicDrawUsage);
+    this.phylloGeo.setAttribute('position', pos);
+    this.phylloGeo.setAttribute('aHeat', heat);
+    this.phylloGroup.add(new THREE.Points(this.phylloGeo, createParticleMaterial(58.0, 0.82, 2)));
+  }
+
+  private buildFractalScene(): void {
+    this.fractalMat = new THREE.ShaderMaterial({
+      vertexShader: FRACTAL_VERT,
+      fragmentShader: FRACTAL_FRAG,
+      uniforms: {
+        uResolution: { value: new THREE.Vector2(1, 1) },
+        uCenter: { value: new THREE.Vector2(0, 0) },
+        uC: { value: new THREE.Vector2(-0.8, 0.156) },
+        uZoom: { value: 1.0 },
+        uTime: { value: 0 },
+        uMode: { value: 0 },
+        uMaxIter: { value: 140 },
+      },
+      depthTest: false,
+      depthWrite: false,
+    });
+    const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.fractalMat);
+    this.fractalScene.add(quad);
+  }
+
+  private buildHopfScene(): void {
+    for (let i = 0; i < MAX_HOPF_FIBERS; i++) {
+      const geo = new THREE.BufferGeometry();
+      const posAttr = new THREE.BufferAttribute(new Float32Array(HOPF_RING_SEGS * 3), 3);
+      posAttr.setUsage(THREE.DynamicDrawUsage);
+      geo.setAttribute('position', posAttr);
+
+      const mat = new THREE.LineBasicMaterial({
+        color: 0x00f2fe,
+        transparent: true,
+        opacity: 0.72,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const loop = new THREE.LineLoop(geo, mat);
+      loop.visible = false;
+      this.hopfLines.push(loop);
+      this.hopfGroup.add(loop);
+    }
+
+    const totalBeads = MAX_HOPF_FIBERS * HOPF_BEADS_PER_FIBER;
+    this.hopfBeadsGeo = new THREE.BufferGeometry();
+    const bPos = new THREE.BufferAttribute(new Float32Array(totalBeads * 3), 3);
+    bPos.setUsage(THREE.DynamicDrawUsage);
+    const bHeat = new THREE.BufferAttribute(new Float32Array(totalBeads), 1);
+    bHeat.setUsage(THREE.DynamicDrawUsage);
+    this.hopfBeadsGeo.setAttribute('position', bPos);
+    this.hopfBeadsGeo.setAttribute('aHeat', bHeat);
+    this.hopfGroup.add(new THREE.Points(this.hopfBeadsGeo, createParticleMaterial(54.0, 0.85, 0)));
+  }
+
+  private buildChladniScene(): void {
+    // Subtle resonant plate frame ([-3.2, 3.2] in XZ plane)
+    const S = 3.2;
+    const frameVerts = new Float32Array([
+      -S, 0, -S, S, 0, -S,
+      S, 0, -S, S, 0, S,
+      S, 0, S, -S, 0, S,
+      -S, 0, S, -S, 0, -S,
+    ]);
+    const frameGeo = new THREE.BufferGeometry();
+    frameGeo.setAttribute('position', new THREE.BufferAttribute(frameVerts, 3));
+    this.chladniGroup.add(
+      new THREE.LineSegments(
+        frameGeo,
+        new THREE.LineBasicMaterial({
+          color: 0x00f2fe,
+          transparent: true,
+          opacity: 0.25,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      )
+    );
+
+    // Seed 36,000 acoustic particles uniformly on [-1, 1]^2
+    for (let i = 0; i < CHLADNI_COUNT; i++) {
+      this.chladniXY[i * 2] = Math.random() * 2 - 1;
+      this.chladniXY[i * 2 + 1] = Math.random() * 2 - 1;
+    }
+    this.chladniGeo = new THREE.BufferGeometry();
+    const posAttr = new THREE.BufferAttribute(this.chladniPos, 3);
+    posAttr.setUsage(THREE.DynamicDrawUsage);
+    const heatAttr = new THREE.BufferAttribute(this.chladniHeat, 1);
+    heatAttr.setUsage(THREE.DynamicDrawUsage);
+    this.chladniGeo.setAttribute('position', posAttr);
+    this.chladniGeo.setAttribute('aHeat', heatAttr);
+    this.chladniGroup.add(new THREE.Points(this.chladniGeo, createParticleMaterial(34.0, 0.56, 0)));
   }
 
   private buildRipplePool(): void {
@@ -577,14 +985,16 @@ export class MathScene {
     for (let i = 0; i < MAX_RIPPLE_RINGS; i++) {
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.BufferAttribute(unitCircle.slice(), 3));
-      const lineMat = new THREE.LineBasicMaterial({
-        color: 0x00f2fe,
-        transparent: true,
-        opacity: 0,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      });
-      const line = new THREE.LineLoop(geo, lineMat);
+      const line = new THREE.LineLoop(
+        geo,
+        new THREE.LineBasicMaterial({
+          color: 0x00f2fe,
+          transparent: true,
+          opacity: 0,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      );
       line.visible = false;
 
       const pGeo = new THREE.BufferGeometry();
@@ -599,7 +1009,7 @@ export class MathScene {
   }
 
   // =========================================================================
-  // STEP & RENDER PER MODE
+  // STEP FUNCTIONS FOR ALL 8 FORMULAS
   // =========================================================================
   private project(x: number, y: number, z: number): { x: number; y: number } | null {
     this.projVec.set(x, y, z).project(this.camera);
@@ -610,6 +1020,7 @@ export class MathScene {
     };
   }
 
+  // --- 1. RIEMANN ZETA ---
   private stepZeta(dt: number): { status: string; formula: string } {
     const { paused, speed, zetaDepth3D } = this.params;
     if (!paused) {
@@ -626,7 +1037,6 @@ export class MathScene {
         this.zetaPoints.push({ t: this.zetaT, re, im, mag });
         if (this.zetaPoints.length > MAX_ZETA_POINTS) this.zetaPoints.shift();
 
-        // Detect crossing exact non-trivial zeros
         for (let k = this.zetaLastZeroIdx + 1; k < KNOWN_RIEMANN_ZEROS.length; k++) {
           if (this.zetaT >= KNOWN_RIEMANN_ZEROS[k]) {
             this.zetaLastZeroIdx = k;
@@ -715,7 +1125,6 @@ export class MathScene {
       this.audio.modulate(Math.min(1, spd / 3.8), Math.min(1, curv * 0.025 + Math.max(0, 1 - curMag * 0.65) * 0.7));
     }
 
-    // 2D HUD overlays
     const o2 = this.project(0, 0, 0);
     if (o2) {
       this.hudCtx.save();
@@ -743,6 +1152,7 @@ export class MathScene {
     };
   }
 
+  // --- 2. EULER IDENTITY TAYLOR SERIES ---
   private stepEuler(dt: number): { status: string; formula: string } {
     const { paused, speed, eulerN, eulerX, eulerHeight3D, eulerAutoAnim } = this.params;
     const totalCycle = eulerN + 4.0;
@@ -814,7 +1224,6 @@ export class MathScene {
 
     this.audio.modulate(Math.min(1, distErr * 0.35 + 0.15), Math.max(0.15, 1 - Math.min(1, distErr * 0.5)));
 
-    // Update Arc 0..x
     const arcArr = this.eulerArcGeo.attributes.position.array as Float32Array;
     for (let i = 0; i <= 64; i++) {
       const a = (i / 64) * eulerX;
@@ -824,7 +1233,6 @@ export class MathScene {
     }
     this.eulerArcGeo.attributes.position.needsUpdate = true;
 
-    // Update Polyline + Laser Beam Bloom
     const linePos = this.eulerLineGeo.attributes.position.array as Float32Array;
     const lineCol = this.eulerLineGeo.attributes.color.array as Float32Array;
     const beamPos = this.eulerBeamGeo.attributes.position.array as Float32Array;
@@ -863,7 +1271,6 @@ export class MathScene {
     this.eulerBeamGeo.attributes.position.needsUpdate = true;
     this.eulerBeamGeo.attributes.aHeat.needsUpdate = true;
 
-    // Guide & Beacons
     const guideArr = this.eulerGuideGeo.attributes.position.array as Float32Array;
     guideArr[0] = tip.x;
     guideArr[1] = tip.y;
@@ -882,7 +1289,6 @@ export class MathScene {
     beaconArr[5] = tip.z;
     this.eulerBeaconGeo.attributes.position.needsUpdate = true;
 
-    // 2D HUD: 90° elbow right-angle markers, arrowheads & term labels
     this.hudCtx.save();
     for (let i = 1; i < vertices.length; i++) {
       const prev = vertices[i - 1];
@@ -950,12 +1356,6 @@ export class MathScene {
         tgt2D.y + 22
       );
     }
-    const one2D = this.project(1, 0, 0);
-    if (one2D) {
-      this.hudCtx.fillStyle = 'rgba(148, 198, 224, 0.72)';
-      this.hudCtx.font = '11px ui-monospace, monospace';
-      this.hudCtx.fillText('(1, 0)', one2D.x + 8, one2D.y + 14);
-    }
     this.hudCtx.restore();
 
     const curN = Math.min(eulerN, fullTerms);
@@ -966,6 +1366,7 @@ export class MathScene {
     };
   }
 
+  // --- 3. LORENZ ATTRACTOR (50,000 GPU PARTICLES) ---
   private stepLorenz(dt: number): { status: string; formula: string } {
     const { paused, speed, sigma, rho, beta, lorenzAutoOrbit } = this.params;
     const pos = this.lorenzPos;
@@ -976,7 +1377,6 @@ export class MathScene {
       const h = Math.min(0.012, dt * 0.42 * speed);
       const halfH = h * 0.5;
 
-      // RK2 integration for all 50,000 GPU particles
       for (let i = 0; i < LORENZ_COUNT; i++) {
         const i3 = i * 3;
         let x = pos[i3];
@@ -1018,7 +1418,6 @@ export class MathScene {
       this.lorenzGeo.attributes.position.needsUpdate = true;
       this.lorenzGeo.attributes.aHeat.needsUpdate = true;
 
-      // Hero Audio Probe
       const pr = this.lorenzProbe;
       pr.prevX = pr.x;
       const vx = sigma * (pr.y - pr.x);
@@ -1067,7 +1466,6 @@ export class MathScene {
         this.audio.triggerNote(pitchNorm, 0.78, pr.x > 0 ? 0.45 : -0.45, this.lorenzLobeSwitches % 3 === 0);
       }
 
-      // Gentle orbital drift around the attractor
       if (lorenzAutoOrbit && !this.isUserDragging) {
         const offset = this.camera.position.clone().sub(this.controls.target);
         offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), dt * 0.14 * speed);
@@ -1075,7 +1473,6 @@ export class MathScene {
       }
     }
 
-    // Update Probe trail & beacon GPU buffers
     const pr = this.lorenzProbe;
     const tArr = this.lorenzProbeLineGeo.attributes.position.array as Float32Array;
     for (let i = 0; i < pr.trail.length; i++) {
@@ -1116,6 +1513,392 @@ export class MathScene {
     return {
       status: `50,000 GPU Particles · |v| = ${pSpd.toFixed(1)} · 전이: ${this.lorenzLobeSwitches}`,
       formula: `σ=${sigma.toFixed(1)}, ρ=${rho.toFixed(1)}, β=${beta.toFixed(2)}  |  Probe (${pr.x.toFixed(1)}, ${pr.y.toFixed(1)}, ${pr.z.toFixed(1)})`,
+    };
+  }
+
+  // --- 4. FOURIER EPICYCLES ---
+  private stepFourier(dt: number): { status: string; formula: string } {
+    const { paused, speed, fourierPreset, fourierTerms, fourierDepth3D } = this.params;
+    const coeffs = getFourierCoeffs(fourierPreset);
+    const activeN = Math.min(coeffs.length, Math.min(MAX_FOURIER_CIRCLES, fourierTerms));
+
+    if (!paused) {
+      this.fourierTime += dt * 0.92 * speed;
+      const cycle = Math.floor(this.fourierTime / (Math.PI * 2));
+      if (cycle > this.fourierLastCycle) {
+        this.fourierLastCycle = cycle;
+        this.audio.triggerNote(0.55, 0.82, 0, true);
+      }
+    }
+
+    // Evaluate rotating epicycle chain
+    let cx = 0;
+    let cy = 0;
+    const armPos = this.fourierArmGeo.attributes.position.array as Float32Array;
+    armPos[0] = 0;
+    armPos[1] = 0;
+    armPos[2] = 0;
+
+    let velX = 0;
+    let velY = 0;
+
+    for (let i = 0; i < MAX_FOURIER_CIRCLES; i++) {
+      const circle = this.fourierCircles[i];
+      if (i < activeN) {
+        const term = coeffs[i];
+        circle.visible = true;
+        circle.position.set(cx, cy, 0);
+        circle.scale.setScalar(term.amp);
+
+        const ang = term.freq * this.fourierTime + term.phase;
+        cx += term.amp * Math.cos(ang);
+        cy += term.amp * Math.sin(ang);
+        velX += -term.amp * term.freq * Math.sin(ang);
+        velY += term.amp * term.freq * Math.cos(ang);
+
+        armPos[(i + 1) * 3] = cx;
+        armPos[(i + 1) * 3 + 1] = cy;
+        armPos[(i + 1) * 3 + 2] = 0;
+      } else {
+        circle.visible = false;
+      }
+    }
+
+    this.fourierArmGeo.setDrawRange(0, activeN + 1);
+    this.fourierArmGeo.attributes.position.needsUpdate = true;
+
+    if (!paused) {
+      this.fourierTrail.push([cx, cy, this.fourierTime]);
+      if (this.fourierTrail.length > MAX_FOURIER_TRAIL) this.fourierTrail.shift();
+    }
+
+    // Update drawn glowing curve
+    const count = this.fourierTrail.length;
+    const pArr = this.fourierPathGeo.attributes.position.array as Float32Array;
+    const cArr = this.fourierPathGeo.attributes.color.array as Float32Array;
+    const gArr = this.fourierGlowGeo.attributes.position.array as Float32Array;
+    const hArr = this.fourierGlowGeo.attributes.aHeat.array as Float32Array;
+
+    for (let i = 0; i < count; i++) {
+      const [px, py, pt] = this.fourierTrail[i];
+      const age = count > 1 ? i / (count - 1) : 1;
+      const zz = (pt - this.fourierTime) * fourierDepth3D * 0.45;
+      const i3 = i * 3;
+      pArr[i3] = px;
+      pArr[i3 + 1] = py;
+      pArr[i3 + 2] = zz;
+      cArr[i3] = (0.1 + 0.9 * age) * age;
+      cArr[i3 + 1] = (0.92 - 0.55 * age) * age;
+      cArr[i3 + 2] = 1.0 * age;
+
+      gArr[i3] = px;
+      gArr[i3 + 1] = py;
+      gArr[i3 + 2] = zz;
+      hArr[i] = 0.25 + 0.7 * age;
+    }
+
+    this.fourierPathGeo.setDrawRange(0, count);
+    this.fourierPathGeo.attributes.position.needsUpdate = true;
+    this.fourierPathGeo.attributes.color.needsUpdate = true;
+    this.fourierGlowGeo.setDrawRange(0, count);
+    this.fourierGlowGeo.attributes.position.needsUpdate = true;
+    this.fourierGlowGeo.attributes.aHeat.needsUpdate = true;
+
+    const bArr = this.fourierBeaconGeo.attributes.position.array as Float32Array;
+    bArr[0] = cx;
+    bArr[1] = cy;
+    bArr[2] = 0;
+    this.fourierBeaconGeo.attributes.position.needsUpdate = true;
+
+    // Audio modulation by orbital velocity + gentle harmonic pings on octants
+    const spd = Math.hypot(velX, velY);
+    this.audio.modulate(Math.min(1, spd / 11.0), Math.min(1, activeN / 24));
+    const phaseOct = Math.floor((this.fourierTime / (Math.PI * 2)) * 8);
+    if (!paused && phaseOct !== Math.floor(((this.fourierTime - dt * 0.92 * speed) / (Math.PI * 2)) * 8)) {
+      this.audio.triggerNote(Math.min(0.95, 0.2 + ((Math.abs(cy) / 2.4) * 0.65)), 0.42, Math.max(-0.8, Math.min(0.8, cx * 0.35)), false);
+    }
+
+    const phaseDeg = (((this.fourierTime * 180) / Math.PI) % 360 + 360) % 360;
+    return {
+      status: `주전원 ${activeN}개 합성 · θ = ${phaseDeg.toFixed(1)}° · 프리셋: ${fourierPreset}`,
+      formula: `f(t) = (${cx.toFixed(3)}, ${cy.toFixed(3)})  |  N = ${activeN} harmonics`,
+    };
+  }
+
+  // --- 5. GOLDEN ANGLE PHYLLOTAXIS (12,000 SEEDS) ---
+  private stepPhyllotaxis(dt: number): { status: string; formula: string } {
+    const { paused, speed, phylloCount, phylloAngleDeg, phylloDome, phylloAutoSweep } = this.params;
+
+    const count = Math.min(MAX_PHYLLO_SEEDS, Math.max(200, phylloCount));
+    const effectiveDeg = phylloAutoSweep
+      ? phylloAngleDeg + Math.sin(this.elapsed * 0.42 * speed) * 0.32
+      : phylloAngleDeg;
+    const radStep = (effectiveDeg * Math.PI) / 180;
+
+    if (!paused) {
+      this.phylloWaveRadius = (this.phylloWaveRadius + dt * 1.45 * speed) % 4.6;
+      const fibRings = [0.6, 1.1, 1.65, 2.3, 3.05, 3.85];
+      const fIdx = fibRings.findIndex((r) => Math.abs(this.phylloWaveRadius - r) < 0.06);
+      if (fIdx !== -1 && fIdx !== this.phylloLastFibIdx) {
+        this.phylloLastFibIdx = fIdx;
+        this.audio.triggerNote(0.2 + fIdx * 0.13, 0.58, (fIdx % 2 === 0 ? -0.35 : 0.35), fIdx === 5);
+      }
+      if (!this.isUserDragging) {
+        this.phylloGroup.rotation.y += dt * 0.16 * speed;
+      }
+    }
+
+    const pos = this.phylloGeo.attributes.position.array as Float32Array;
+    const heat = this.phylloGeo.attributes.aHeat.array as Float32Array;
+    const cScale = 3.85 / Math.sqrt(count);
+    const waveR = this.phylloWaveRadius;
+
+    for (let n = 0; n < count; n++) {
+      const r = cScale * Math.sqrt(n);
+      const theta = n * radStep;
+      const yDome = (1.0 - (r / 3.9) * (r / 3.9)) * phylloDome * 1.85 - phylloDome * 0.65;
+      const i3 = n * 3;
+      pos[i3] = r * Math.cos(theta);
+      pos[i3 + 1] = yDome;
+      pos[i3 + 2] = r * Math.sin(theta);
+
+      const pulse = Math.exp(-Math.pow((r - waveR) * 3.4, 2));
+      const radialTone = r / 3.9;
+      heat[n] = Math.min(1, 0.15 + radialTone * 0.52 + pulse * 0.55);
+    }
+
+    this.phylloGeo.setDrawRange(0, count);
+    this.phylloGeo.attributes.position.needsUpdate = true;
+    this.phylloGeo.attributes.aHeat.needsUpdate = true;
+
+    const goldenErr = Math.abs(effectiveDeg - 137.507764);
+    const harmony = Math.exp(-goldenErr * 4.5);
+    this.audio.modulate(0.28 + harmony * 0.45, 0.3 + Math.sin(waveR) * 0.25);
+
+    return {
+      status: `${count.toLocaleString()} Seeds · θ = ${effectiveDeg.toFixed(4)}° · 황금조화 ${(harmony * 100).toFixed(0)}%`,
+      formula: `θ = ${effectiveDeg.toFixed(5)}° (Δφ = ${goldenErr.toFixed(4)}°)  |  r_n = c√n`,
+    };
+  }
+
+  // --- 6. GPU FRAGMENT SHADER FRACTAL (JULIA & MANDELBROT) ---
+  private stepFractal(dt: number): { status: string; formula: string } {
+    const { paused, speed, fractalType, fractalCRe, fractalCIm, fractalZoom, fractalMaxIter, fractalAutoMorph } =
+      this.params;
+
+    let cRe = fractalCRe;
+    let cIm = fractalCIm;
+
+    if (fractalType === 'julia' && fractalAutoMorph && !paused) {
+      this.fractalOrbitAngle += dt * 0.34 * speed;
+      // Orbit smoothly near the resonant boundary of the Mandelbrot main cardioid
+      cRe = 0.7885 * Math.cos(this.fractalOrbitAngle);
+      cIm = 0.7885 * Math.sin(this.fractalOrbitAngle);
+      if (Math.abs(this.fractalOrbitAngle - this.fractalLastNoteAngle) > Math.PI / 4) {
+        this.fractalLastNoteAngle = this.fractalOrbitAngle;
+        this.audio.triggerNote(0.22 + (0.5 + 0.5 * Math.sin(this.fractalOrbitAngle)) * 0.65, 0.55, Math.cos(this.fractalOrbitAngle) * 0.5, false);
+      }
+    }
+
+    const totalZoom = Math.max(0.35, fractalZoom * this.fractalWheelMult);
+    this.fractalMat.uniforms.uResolution.value.set(this.width, this.height);
+    this.fractalMat.uniforms.uCenter.value.set(this.fractalPanX, this.fractalPanY);
+    this.fractalMat.uniforms.uC.value.set(cRe, cIm);
+    this.fractalMat.uniforms.uZoom.value = totalZoom;
+    this.fractalMat.uniforms.uTime.value = this.elapsed;
+    this.fractalMat.uniforms.uMode.value = fractalType === 'mandelbrot' ? 1 : 0;
+    this.fractalMat.uniforms.uMaxIter.value = fractalMaxIter;
+
+    this.audio.modulate(
+      Math.min(1, Math.log10(totalZoom + 1) * 0.45 + 0.2),
+      Math.min(1, Math.hypot(cRe, cIm) * 0.65)
+    );
+
+    // Subtle crosshair on HUD when zooming deep
+    if (totalZoom > 1.5) {
+      this.hudCtx.save();
+      this.hudCtx.strokeStyle = 'rgba(0, 242, 254, 0.32)';
+      this.hudCtx.lineWidth = 1;
+      const cx = this.width * 0.5;
+      const cy = this.height * 0.5;
+      this.hudCtx.beginPath();
+      this.hudCtx.moveTo(cx - 10, cy);
+      this.hudCtx.lineTo(cx + 10, cy);
+      this.hudCtx.moveTo(cx, cy - 10);
+      this.hudCtx.lineTo(cx, cy + 10);
+      this.hudCtx.stroke();
+      this.hudCtx.restore();
+    }
+
+    const sign = cIm >= 0 ? '+' : '−';
+    return {
+      status: `${fractalType === 'julia' ? 'Julia Set' : 'Mandelbrot'} · Zoom ${totalZoom.toFixed(1)}× · ${fractalMaxIter} iter`,
+      formula:
+        fractalType === 'julia'
+          ? `c = ${cRe.toFixed(4)} ${sign} ${Math.abs(cIm).toFixed(4)}i  |  Center (${this.fractalPanX.toFixed(3)}, ${this.fractalPanY.toFixed(3)})`
+          : `Center = ${this.fractalPanX.toFixed(5)} ${this.fractalPanY >= 0 ? '+' : '−'} ${Math.abs(this.fractalPanY).toFixed(5)}i  |  Zoom ${totalZoom.toFixed(1)}×`,
+    };
+  }
+
+  // --- 7. 4D HOPF FIBRATION (S^3 -> S^2) ---
+  private stepHopf(dt: number): { status: string; formula: string } {
+    const { paused, speed, hopfFibers, hopfLayers, hopfRot4D, hopfAutoOrbit } = this.params;
+
+    if (!paused) {
+      this.hopfRotAngle += dt * hopfRot4D * 0.45 * speed;
+      this.hopfBeadPhase += dt * 1.15 * speed;
+
+      if (this.hopfBeadPhase - this.hopfLastChimePhase > Math.PI * 0.5) {
+        this.hopfLastChimePhase = this.hopfBeadPhase;
+        const pitch = 0.25 + ((Math.sin(this.hopfRotAngle) * 0.5 + 0.5) * 0.62);
+        this.audio.triggerNote(pitch, 0.56, Math.cos(this.hopfBeadPhase) * 0.45, Math.random() < 0.35);
+      }
+
+      if (hopfAutoOrbit && !this.isUserDragging) {
+        const offset = this.camera.position.clone().sub(this.controls.target);
+        offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), dt * 0.16 * speed);
+        this.camera.position.copy(this.controls.target).add(offset);
+      }
+    }
+
+    const totalFibers = Math.min(MAX_HOPF_FIBERS, Math.max(8, hopfFibers));
+    const layers = Math.min(5, Math.max(1, hopfLayers));
+    const perLayer = Math.max(4, Math.floor(totalFibers / layers));
+    const activeFibers = Math.min(MAX_HOPF_FIBERS, perLayer * layers);
+
+    const beadPos = this.hopfBeadsGeo.attributes.position.array as Float32Array;
+    const beadHeat = this.hopfBeadsGeo.attributes.aHeat.array as Float32Array;
+    let beadIdx = 0;
+
+    const tmpColor = new THREE.Color();
+
+    for (let f = 0; f < MAX_HOPF_FIBERS; f++) {
+      const loop = this.hopfLines[f];
+      if (f < activeFibers) {
+        const layerIdx = Math.floor(f / perLayer);
+        const inLayer = f % perLayer;
+        // Torus latitudes distributed smoothly across S^2 (avoiding singular pole)
+        const eta = layers === 1 ? 0.84 : 0.42 + (layerIdx / (layers - 1)) * 0.72;
+        const phi = (inLayer / perLayer) * Math.PI * 2 + layerIdx * 0.35;
+
+        loop.visible = true;
+        const posArr = loop.geometry.attributes.position.array as Float32Array;
+        for (let s = 0; s < HOPF_RING_SEGS; s++) {
+          const xi = (s / HOPF_RING_SEGS) * Math.PI * 2;
+          const [px, py, pz] = hopfFiberPoint(eta, phi, xi, this.hopfRotAngle);
+          posArr[s * 3] = px;
+          posArr[s * 3 + 1] = py;
+          posArr[s * 3 + 2] = pz;
+        }
+        loop.geometry.attributes.position.needsUpdate = true;
+
+        // Harmonic cyber-cyan -> violet -> neon magenta gradient across base sphere S^2
+        const hue = 0.52 + (layerIdx / Math.max(1, layers)) * 0.24 + (inLayer / perLayer) * 0.14;
+        tmpColor.setHSL(hue % 1, 0.92, 0.62);
+        (loop.material as THREE.LineBasicMaterial).color.copy(tmpColor);
+
+        // Energy beads streaming along each fiber
+        for (let b = 0; b < HOPF_BEADS_PER_FIBER; b++) {
+          const xi = this.hopfBeadPhase + (b / HOPF_BEADS_PER_FIBER) * Math.PI * 2 + layerIdx * 0.5;
+          const [bx, by, bz] = hopfFiberPoint(eta, phi, xi, this.hopfRotAngle);
+          beadPos[beadIdx * 3] = bx;
+          beadPos[beadIdx * 3 + 1] = by;
+          beadPos[beadIdx * 3 + 2] = bz;
+          beadHeat[beadIdx] = 0.35 + (layerIdx / Math.max(1, layers)) * 0.55;
+          beadIdx++;
+        }
+      } else {
+        loop.visible = false;
+      }
+    }
+
+    this.hopfBeadsGeo.setDrawRange(0, beadIdx);
+    this.hopfBeadsGeo.attributes.position.needsUpdate = true;
+    this.hopfBeadsGeo.attributes.aHeat.needsUpdate = true;
+
+    this.audio.modulate(
+      0.35 + 0.35 * Math.abs(Math.sin(this.hopfRotAngle)),
+      0.35 + (layers / 5) * 0.45
+    );
+
+    const deg4D = (((this.hopfRotAngle * 180) / Math.PI) % 360 + 360) % 360;
+    return {
+      status: `${activeFibers} Villarceau Fibers · ${layers} 중첩 토러스 · 4D θ=${deg4D.toFixed(0)}°`,
+      formula: `S³ → S²  |  Fibers = ${activeFibers}, Layers = ${layers}, 4D Rot = ${deg4D.toFixed(1)}°`,
+    };
+  }
+
+  // --- 8. CHLADNI ACOUSTIC RESONANCE (36,000 PARTICLES) ---
+  private stepChladni(dt: number): { status: string; formula: string } {
+    const { paused, speed, chladniVib, chladniWave3D, chladniAutoCycle } = this.params;
+
+    if (!paused && chladniAutoCycle) {
+      this.chladniCycleTimer += dt * speed;
+      if (this.chladniCycleTimer > 6.5) {
+        this.chladniCycleTimer = 0;
+        this.chladniPresetIdx = (this.chladniPresetIdx + 1) % CHLADNI_PRESETS.length;
+        const preset = CHLADNI_PRESETS[this.chladniPresetIdx];
+        this.chladniActiveN = preset.n;
+        this.chladniActiveM = preset.m;
+        this.burstChladniParticles(0.42);
+        const pitch = Math.min(0.92, 0.18 + ((preset.n + preset.m) / 18) * 0.68);
+        this.audio.triggerNote(pitch, 0.85, 0, true);
+      }
+    }
+
+    const n = this.chladniActiveN;
+    const m = this.chladniActiveM;
+    const xy = this.chladniXY;
+    const pos = this.chladniPos;
+    const heat = this.chladniHeat;
+    const S = 3.2;
+    const vibStep = Math.min(0.06, dt * 1.75 * chladniVib * speed);
+    const waveOsc = Math.sin(this.elapsed * 5.2 * speed);
+    let settledCount = 0;
+
+    for (let i = 0; i < CHLADNI_COUNT; i++) {
+      const i2 = i * 2;
+      let x = xy[i2];
+      let y = xy[i2 + 1];
+
+      // Chladni standing-wave eigenfunction on square plate [-1, 1]^2
+      const val =
+        Math.cos(n * Math.PI * x) * Math.cos(m * Math.PI * y) -
+        Math.cos(m * Math.PI * x) * Math.cos(n * Math.PI * y);
+      const amp = Math.abs(val);
+
+      if (!paused) {
+        // Particles vibrate randomly proportional to local wave amplitude -> settle on nodal lines (val = 0)!
+        const kick = (amp * 0.55 + 0.008) * vibStep;
+        x += (Math.random() - 0.5) * 2.0 * kick;
+        y += (Math.random() - 0.5) * 2.0 * kick;
+        if (x < -1 || x > 1 || y < -1 || y > 1) {
+          x = Math.random() * 2 - 1;
+          y = Math.random() * 2 - 1;
+        }
+        xy[i2] = x;
+        xy[i2 + 1] = y;
+      }
+
+      if (amp < 0.14) settledCount++;
+
+      const i3 = i * 3;
+      pos[i3] = x * S;
+      pos[i3 + 1] = val * chladniWave3D * 0.55 * waveOsc;
+      pos[i3 + 2] = y * S;
+      // Nodal particles glow brilliant cyber-cyan -> magenta; excited particles stay deep indigo
+      heat[i] = Math.max(0.08, Math.min(1.0, 0.94 - amp * 0.52));
+    }
+
+    this.chladniGeo.attributes.position.needsUpdate = true;
+    this.chladniGeo.attributes.aHeat.needsUpdate = true;
+
+    const crystalPct = (settledCount / CHLADNI_COUNT) * 100;
+    this.audio.modulate(Math.max(0.15, 1 - crystalPct / 100), 0.35 + (crystalPct / 100) * 0.5);
+
+    return {
+      status: `36,000 입자 · 공명 모드 (${n}, ${m}) · 마디선 결정화 ${crystalPct.toFixed(0)}%`,
+      formula: `cos(${n}πx)cos(${m}πy) − cos(${m}πx)cos(${n}πy) = 0  |  결정화 ${crystalPct.toFixed(1)}%`,
     };
   }
 
@@ -1173,7 +1956,40 @@ export class MathScene {
   }
 
   // =========================================================================
-  // MAIN LOOP & LIFECYCLE
+  // FRACTAL POINTER PAN & ZOOM HANDLERS
+  // =========================================================================
+  private handlePointerDown(e: PointerEvent): void {
+    if (this.mode !== 'fractal') return;
+    this.fractalDragActive = true;
+    this.fractalLastPtrX = e.clientX;
+    this.fractalLastPtrY = e.clientY;
+  }
+
+  private handlePointerMove(e: PointerEvent): void {
+    if (this.mode !== 'fractal' || !this.fractalDragActive) return;
+    const dx = e.clientX - this.fractalLastPtrX;
+    const dy = e.clientY - this.fractalLastPtrY;
+    this.fractalLastPtrX = e.clientX;
+    this.fractalLastPtrY = e.clientY;
+    const totalZoom = Math.max(0.35, this.params.fractalZoom * this.fractalWheelMult);
+    const scale = (3.1 / totalZoom) / Math.max(1, this.height);
+    this.fractalPanX -= dx * scale;
+    this.fractalPanY += dy * scale;
+  }
+
+  private handlePointerUp(): void {
+    this.fractalDragActive = false;
+  }
+
+  private handleWheel(e: WheelEvent): void {
+    if (this.mode !== 'fractal') return;
+    e.preventDefault();
+    const factor = Math.exp(-e.deltaY * 0.0014);
+    this.fractalWheelMult = Math.max(0.25, Math.min(4000, this.fractalWheelMult * factor));
+  }
+
+  // =========================================================================
+  // MAIN 60FPS ANIMATION LOOP & CLEANUP
   // =========================================================================
   private loop(now: number): void {
     if (this.disposed) return;
@@ -1190,22 +2006,30 @@ export class MathScene {
       this.fpsLast = now;
     }
 
-    this.controls.update();
     this.hudCtx.clearRect(0, 0, this.width, this.height);
 
     let readout: { status: string; formula: string };
-    if (this.mode === 'zeta') readout = this.stepZeta(dt);
-    else if (this.mode === 'euler') readout = this.stepEuler(dt);
-    else readout = this.stepLorenz(dt);
+    if (this.mode === 'fractal') {
+      readout = this.stepFractal(dt);
+      this.renderer.render(this.fractalScene, this.fractalCamera);
+    } else {
+      this.controls.update();
+      if (this.mode === 'zeta') readout = this.stepZeta(dt);
+      else if (this.mode === 'euler') readout = this.stepEuler(dt);
+      else if (this.mode === 'lorenz') readout = this.stepLorenz(dt);
+      else if (this.mode === 'fourier') readout = this.stepFourier(dt);
+      else if (this.mode === 'phyllotaxis') readout = this.stepPhyllotaxis(dt);
+      else if (this.mode === 'hopf') readout = this.stepHopf(dt);
+      else readout = this.stepChladni(dt);
 
-    this.updateRipples(dt);
-    this.renderer.render(this.scene, this.camera);
+      this.updateRipples(dt);
+      this.renderer.render(this.scene, this.camera);
+    }
 
     if (this.waveCanvas) {
       this.audio.drawWaveform(this.waveCanvas);
     }
 
-    // Throttle React telemetry state updates to ~15Hz so React never slows down WebGL 60fps
     if (now - this.lastTelemetryEmit >= 65) {
       this.lastTelemetryEmit = now;
       this.onTelemetry({
@@ -1240,17 +2064,28 @@ export class MathScene {
     this.disposed = true;
     cancelAnimationFrame(this.rafId);
     window.removeEventListener('resize', this.handleResize);
-    this.renderer.domElement.removeEventListener('dblclick', this.handleDoubleClick);
+    const dom = this.renderer.domElement;
+    dom.removeEventListener('dblclick', this.handleDoubleClick);
+    dom.removeEventListener('pointerdown', this.handlePointerDown);
+    dom.removeEventListener('pointermove', this.handlePointerMove);
+    dom.removeEventListener('pointerup', this.handlePointerUp);
+    dom.removeEventListener('pointercancel', this.handlePointerUp);
+    dom.removeEventListener('wheel', this.handleWheel);
     this.controls.dispose();
-    this.scene.traverse((obj) => {
-      if ((obj as THREE.Mesh).geometry) (obj as THREE.Mesh).geometry.dispose();
-      const mat = (obj as THREE.Mesh).material;
-      if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
-      else if (mat) mat.dispose();
-    });
+
+    const disposeScene = (s: THREE.Scene) => {
+      s.traverse((obj) => {
+        if ((obj as THREE.Mesh).geometry) (obj as THREE.Mesh).geometry.dispose();
+        const mat = (obj as THREE.Mesh).material;
+        if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
+        else if (mat) mat.dispose();
+      });
+    };
+    disposeScene(this.scene);
+    disposeScene(this.fractalScene);
     this.renderer.dispose();
-    if (this.renderer.domElement.parentNode === this.container) {
-      this.container.removeChild(this.renderer.domElement);
+    if (dom.parentNode === this.container) {
+      this.container.removeChild(dom);
     }
   }
 }
