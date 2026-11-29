@@ -1,6 +1,6 @@
 # Mathematical Cosmos — 3D Audio-Visual Simulator
 
-An interactive 3D WebGL (Three.js `ShaderMaterial`, `BufferGeometry`, `UnrealBloomPass` & GPU FBO Ping-Pong) and Web Audio API generative sound studio visualizing **17 timeless mathematical & physics worlds** at 60fps+ — with instant **English / 한국어** switching (`EN / 한`, shortcut `L`), **4 color themes**, **Creator Suite (HD PNG / 60fps WebM / Share URL / Auto-Tour / Cinema Mode)**, and **Mic VJ FFT reactive audio**.
+An interactive 3D WebGL (Three.js `ShaderMaterial`, `BufferGeometry`, `AfterimagePass`, `UnrealBloomPass` & GPU FBO Ping-Pong) and Web Audio API generative sound studio visualizing **21 timeless mathematical & physics masterpieces** at 60fps+ — featuring **Draw-to-Fourier**, **Mandelbrot ↔ Julia Linked Minimap**, **Guided Awe Moments**, **Split-Screen A | B Comparison Curtain**, **Long-Exposure Silk Trails**, **Museum Gallery Poster Export**, **Shift Bullet-Time**, **4 Color Themes**, **Mic VJ FFT Audio**, and instant **English / 한국어** switching (`EN / 한`, shortcut `L`).
 
 <p align="center">
   <img src="./screenshots/demo-showcase.gif" alt="Mathematical Cosmos Demo Showcase" width="100%" />
@@ -16,22 +16,22 @@ An interactive 3D WebGL (Three.js `ShaderMaterial`, `BufferGeometry`, `UnrealBlo
 
 ---
 
-## 17 Interactive Mathematical & Physics Worlds
+## 21 Interactive Mathematical & Physics Worlds
 
 | 1. Riemann Zeta $\zeta(\tfrac{1}{2}+it)$ (`1`) | 2. Euler Identity Taylor Series $e^{ix}$ (`2`) |
 | :---: | :---: |
 | ![Riemann Zeta](./screenshots/01-riemann-zeta.png) | ![Euler Taylor](./screenshots/02-euler-taylor.png) |
 | Non-trivial zero crossings trigger triple neon ripples & chords | $90^\circ$ rotating vectors spiraling onto $(-1, 0)$ |
 
-| 3. Lorenz Attractor · 50K GPU (`3`) | 4. Fourier Epicycles · DFT (`4`) |
+| 3. Lorenz Attractor · 50K GPU (`3`) | 4. Fourier Epicycles · Draw-to-Fourier (`4`) |
 | :---: | :---: |
 | ![Lorenz Attractor](./screenshots/03-lorenz-attractor.png) | ![Fourier Epicycles](./screenshots/04-fourier-epicycles.png) |
-| 50,000 velocity-colored particles with live $\sigma, \rho, \beta$ | Pure rotating circles synthesizing hearts, stars & square waves |
+| 50,000 velocity-colored particles with live $\sigma, \rho, \beta$ | Draw ANY freehand curve on canvas and watch rotating circles redraw it live via DFT |
 
-| 5. Golden Angle Phyllotaxis · $137.508^\circ$ (`5`) | 6. Julia & Mandelbrot GPU Fractal (`6`) |
+| 5. Golden Angle Phyllotaxis · $137.508^\circ$ (`5`) | 6. Julia & Mandelbrot Linked Explorer (`6`) |
 | :---: | :---: |
 | ![Golden Phyllotaxis](./screenshots/05-golden-phyllotaxis.png) | ![Julia Fractal](./screenshots/06-julia-fractal.png) |
-| 12,000 Fibonacci dome seeds & divergence phase transitions | Real-time GLSL fragment shader with pan, zoom & live $c$ morph |
+| 12,000 Fibonacci dome seeds & divergence phase transitions | Real-time GLSL shader with interactive Mandelbrot ↔ Julia linked minimap |
 
 | 7. 4D Hopf Fibration · $S^3 \to S^2$ (`7`) | 8. Chladni Acoustic Standing Waves · 36K (`8`) |
 | :---: | :---: |
@@ -58,33 +58,43 @@ An interactive 3D WebGL (Three.js `ShaderMaterial`, `BufferGeometry`, `UnrealBlo
 | ![Three-Body Chaos](./screenshots/15-three-body.png) | ![Black Hole Lensing](./screenshots/16-blackhole-lensing.png) |
 | Symplectic Velocity-Verlet integrator (Figure-8, Butterfly, Lagrange, Slingshot) | Real-time GLSL geodesic raymarching with Doppler accretion disk & Einstein ring |
 
-| 17. Custom 3D Parametric Formula Lab (`C`) |
-| :---: |
-| ![Custom 3D Formula Sandbox](./screenshots/17-custom-sandbox.png) |
-| Zero-`eval` recursive-descent parser for live custom `x(t)`, `y(t)`, `z(t)` neon curves & particles |
+| 17. Custom 3D Parametric Formula Lab (`C`) | 18. 3D Mandelbulb SDF Raymarching (`V`) |
+| :---: | :---: |
+| ![Custom 3D Formula Sandbox](./screenshots/17-custom-sandbox.png) | ![3D Mandelbulb Fractal](./screenshots/18-mandelbulb-3d.png) |
+| Zero-`eval` recursive-descent parser for live custom `x(t)`, `y(t)`, `z(t)` neon curves | Infinite 3D spherical fractal cathedral rendered via real-time GLSL distance estimator |
+
+| 19. Hyperbolic Poincaré Disk · Escher `{p, q}` (`P`) | 20. 4D Regular Polytopes · SO(4) Projection (`T`) |
+| :---: | :---: |
+| ![Hyperbolic Poincaré Disk](./screenshots/19-poincare-disk.png) | ![4D Tesseract](./screenshots/20-tesseract-4d.png) |
+| Exact Coxeter hyperbolic reflection tiling — drag to swim across curved infinity | Tesseract (8-Cell), 16-Cell & self-dual 24-Cell rotating in orthogonal 4D planes |
+
+| 21. Complex Domain Coloring & Conformal Map (`D`) | Live Split-Screen `A \| B` Comparison (`X`) |
+| :---: | :---: |
+| ![Complex Domain Coloring](./screenshots/21-domain-coloring.png) | ![Split-Screen A|B Compare](./screenshots/22-split-compare-showcase.png) |
+| Phase-colored complex functions $w = f(z)$ with draggable live poles & conformal contours | Drag the curtain to compare Order (`m₃=1.00`) vs Chaos (`m₃=1.03`), Golden Angle vs `137.3°`, Mandelbrot vs Julia, and more |
 
 ---
 
-## Visual, Audio & Creator Features
+## Visual Beauty, Storytelling & Creator Suite
 
-- **4 Real-Time Color Themes**: Cyber Neon · Solar Gold · Aurora Emerald · Arctic Ice (live GLSL `uTheme` uniform)
-- **HDR Unreal Bloom Postprocessing**: Real-time `EffectComposer` + `UnrealBloomPass` intensity slider
-- **Creator & Presentation Toolbar**:
-  - **HD PNG Snapshot**: One-click HUD-free high-res render download
-  - **60fps WebM Video Recorder**: In-browser `MediaRecorder` capture (`canvas.captureStream(60)`)
-  - **Shareable URL Presets**: Encodes current formula, theme, bloom, and parameters into a copyable URL
-  - **Auto-Tour & Cinema Mode (`H` / `Esc`)**: Fullscreen exhibition mode hiding all HUD with automatic 14-second world cycling
+- **Touch the Math**:
+  - **Draw-to-Fourier**: Freehand-draw any closed curve directly on the canvas and watch glowing Fourier epicycles reconstruct it via real-time DFT
+  - **Linked Mandelbrot ↔ Julia Explorer**: Drag across the Mandelbrot cardioid & boundary minimap to morph the fullscreen Julia set live
+  - **Interactive Formula Symbol Linking**: Hover or click mathematical symbol pills ($\sigma, \rho, \beta, m_3, r_s, \{p,q\}$) in the Formula Card to illuminate their matching parameter sliders with plain-language intuition
+- **Curated Storytelling & Comparison**:
+  - **Guided Awe Moments (`Play Awe Moment`)**: 1-click choreographed showcases (Zeta 1st-zero Bullet-Time, Phyllotaxis $137.25^\circ \to 137.508^\circ$ sweep, Three-Body Order → Chaos collapse, Mandelbulb $n: 2 \to 8$ crystallization)
+  - **Split-Screen `A | B` Comparison (`X`)**: Native WebGL scissor curtain comparing Order vs Chaos, Golden vs Off-angle, Mandelbrot vs Julia, and Themes side by side
+- **Museum Optics & Export**:
+  - **Long-Exposure Silk Trails (`AfterimagePass`)** + **HDR Unreal Bloom** + **4 Color Themes** (`Cyber`, `Solar`, `Aurora`, `Arctic`)
+  - **Shift Bullet-Time (`0.18×`)** & **3 Camera Angle Presets** (`Orbit`, `Top Mandala`, `Macro`)
+  - **Museum Gallery Poster Export (`Poster`)**: 1600×2000 archival framed PNG print with artwork, title, live formula signature & curatorial notes — alongside **HD PNG Snapshot**, **60fps WebM Recorder**, **Shareable URL**, **Auto-Tour**, and **Cinema Mode (`H` / `Esc`)**
 - **Generative Web Audio + Mic VJ**:
-  - 3 polyphonic timbres (**Piano Bell**, **Crystal Harp**, **Space Pad**) constrained to **Lydian** or **Pentatonic** scales with 3.4s stereo hall reverb
-  - Live **Low-Pass Filter (LPF)** cutoff & reverb wet modulated by trajectory curvature and speed
-  - **Mic / Audio-In VJ Mode**: Real-time FFT bass/mid/treble energy pulsing particle shaders & HDR Bloom
-- **Keyboard Shortcuts**: `1`–`9`, `0`, `-`, `=`, `Q`, `W`, `E`, `B`, `C` (switch worlds) · `Space` (play/pause) · `R` (reset camera) · `M` (sound) · `L` (EN/한) · `H` / `Esc` (Cinema Mode)
+  - 3 polyphonic timbres (**Piano Bell**, **Crystal Harp**, **Space Pad**) constrained to **Lydian** / **Pentatonic** scales with 3.4s stereo hall reverb + real-time **Mic VJ FFT** pulse reactivity
+- **Keyboard Shortcuts**: `1`–`9`, `0`, `-`, `=`, `Q`, `W`, `E`, `B`, `C`, `V`, `P`, `T`, `D` (21 worlds) · `Space` (play/pause) · `Shift` (hold for Bullet-Time) · `X` (Split `A | B`) · `R` (reset camera) · `M` (sound) · `L` (EN/한) · `H` / `Esc` (Cinema Mode)
 
 ---
 
 ## Physical Kinetic Art Hardware Spec
-
-Want to bring the Golden Angle ($137.5^\circ$) Phyllotaxis into the physical world? See our complete 3D-printing & microcontroller engineering guide:
 
 - **[Fibonacci Golden-Angle Stroboscopic Zoetrope Hardware Spec (`docs/HARDWARE_ZOETROPE_SPEC.md`)](./docs/HARDWARE_ZOETROPE_SPEC.md)** — Fusion 360 & Blender parametric equations, 0.4mm nozzle / 0.12mm layer tolerances, ESP32 + TMC2209 + Hall-sensor phase-locked microsecond strobe C++ firmware, BOM, and wiring diagram.
 

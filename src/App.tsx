@@ -1,20 +1,24 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Eye } from 'lucide-react';
+import { Eye, Pencil, Sparkles, X } from 'lucide-react';
 import { GenerativeAudioEngine } from './audio/GenerativeAudioEngine';
 import { ControlPanel } from './components/ControlPanel';
 import { FormulaCard } from './components/FormulaCard';
+import { MandelbrotMinimap } from './components/MandelbrotMinimap';
+import { SplitCurtainOverlay } from './components/SplitCurtainOverlay';
 import { TopNav } from './components/TopNav';
-import { UI_I18N, type Language } from './i18n/translations';
+import { FORMULA_I18N, UI_I18N, type Language } from './i18n/translations';
 import { CUSTOM_FORMULA_PRESETS } from './math/expressionParser';
-import { ALL_MODES, GOLDEN_ANGLE_DEG } from './math/formulas';
+import { ALL_MODES, FORMULA_CATALOG, GOLDEN_ANGLE_DEG } from './math/formulas';
 import { MathScene } from './three/MathScene';
 import type {
+  CameraAnglePreset,
   FormulaMode,
   MusicalScale,
   SimulatorParams,
   SynthTimbre,
   TelemetrySnapshot,
 } from './types';
+import { exportGalleryPoster } from './utils/posterExport';
 import { buildShareUrl, parseUrlState } from './utils/urlState';
 
 const LANG_STORAGE_KEY = 'math-cosmos-lang';
@@ -35,6 +39,10 @@ const DEFAULT_PARAMS: SimulatorParams = {
   paused: false,
   theme: 'cyber',
   bloomStrength: 0.35,
+  longExposure: 0.0,
+  bulletTime: false,
+  splitCompare: false,
+  splitRatio: 0.5,
   // 1. Riemann Zeta
   zetaT: 11.8,
   zetaDepth3D: 0.35,
@@ -52,6 +60,7 @@ const DEFAULT_PARAMS: SimulatorParams = {
   fourierTerms: 16,
   fourierPreset: 'heart',
   fourierDepth3D: 0.0,
+  fourierDrawMode: false,
   // 5. Golden Angle Phyllotaxis
   phylloCount: 6000,
   phylloAngleDeg: GOLDEN_ANGLE_DEG,
@@ -120,6 +129,25 @@ const DEFAULT_PARAMS: SimulatorParams = {
   customA: CUSTOM_FORMULA_PRESETS[0].a,
   customB: CUSTOM_FORMULA_PRESETS[0].b,
   customAutoOrbit: true,
+  // 18. 3D Mandelbulb Raymarching Fractal
+  mandelbulbPower: 8.0,
+  mandelbulbZoom: 1.05,
+  mandelbulbAutoMorph: false,
+  mandelbulbAutoOrbit: true,
+  // 19. Hyperbolic Poincaré Disk
+  poincareP: 7,
+  poincareQ: 3,
+  poincareAutoDrift: true,
+  // 20. 4D Regular Polytopes
+  polytopeType: 'tesseract',
+  polytopeSpeedXW: 1.0,
+  polytopeSpeedYZ: 0.75,
+  polytopeAutoOrbit: true,
+  // 21. Complex Domain Coloring
+  domainPreset: 'zerosPoles',
+  domainPoleX: 0.78,
+  domainPoleY: 0.42,
+  domainAutoOrbit: true,
 };
 
 const KEY_TO_MODE: Record<string, FormulaMode> = {
@@ -140,6 +168,10 @@ const KEY_TO_MODE: Record<string, FormulaMode> = {
   e: 'threebody',
   b: 'blackhole',
   c: 'custom',
+  v: 'mandelbulb',
+  p: 'poincare',
+  t: 'tesseract',
+  d: 'domain',
 };
 
 export function App() {
@@ -160,6 +192,8 @@ export function App() {
   const hudCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const sceneRef = useRef<MathScene | null>(null);
   const audioRef = useRef<GenerativeAudioEngine | null>(null);
+  const aweTimersRef = useRef<number[]>([]);
+  const aweRafRef = useRef<number>(0);
 
   const [lang, setLang] = useState<Language>(initialBoot.lang);
   const [mode, setMode] = useState<FormulaMode>(initialBoot.mode);
@@ -172,11 +206,13 @@ export function App() {
   const [timbre, setTimbre] = useState<SynthTimbre>('piano');
   const [mobilePanelOpen, setMobilePanelOpen] = useState(false);
 
-  // Creator & Cinema Exhibition state
+  // Creator, Exhibition & Guided Awe Story state
   const [isRecording, setIsRecording] = useState(false);
   const [shareCopied, setShareCopied] = useState(false);
   const [autoTour, setAutoTour] = useState(false);
   const [cinemaMode, setCinemaMode] = useState(false);
+  const [aweCaption, setAweCaption] = useState<string | null>(null);
+  const [highlightedControlId, setHighlightedControlId] = useState<string | null>(null);
 
   const [telemetry, setTelemetry] = useState<TelemetrySnapshot>({
     fps: 60,
@@ -187,6 +223,24 @@ export function App() {
     lpfHz: 920,
     reverbPct: 34,
   });
+
+  const stopAweMoment = useCallback(() => {
+    for (const tid of aweTimersRef.current) window.clearTimeout(tid);
+    aweTimersRef.current = [];
+    if (aweRafRef.current) {
+      cancelAnimationFrame(aweRafRef.current);
+      aweRafRef.current = 0;
+    }
+    setAweCaption(null);
+  }, []);
+
+  const handleUpdateParams = useCallback((patch: Partial<SimulatorParams>) => {
+    setParams((prev) => {
+      const merged = { ...prev, ...patch };
+      sceneRef.current?.updateParams(patch);
+      return merged;
+    });
+  }, []);
 
   useEffect(() => {
     const container = glContainerRef.current;
@@ -200,18 +254,27 @@ export function App() {
       setTelemetry(snap);
     });
     mathScene.setLanguage(initialBoot.lang);
+    mathScene.setInteractionCallbacks(
+      () => {
+        setParams((prev) => ({ ...prev, fourierPreset: 'drawn', fourierDrawMode: false }));
+      },
+      (re, im) => {
+        setParams((prev) => ({ ...prev, domainPoleX: re, domainPoleY: im, domainAutoOrbit: false }));
+      }
+    );
     if (initialBoot.mode !== 'zeta') {
       mathScene.setMode(initialBoot.mode);
     }
     sceneRef.current = mathScene;
 
     return () => {
+      stopAweMoment();
       mathScene.dispose();
       audio.dispose();
       sceneRef.current = null;
       audioRef.current = null;
     };
-  }, [initialBoot]);
+  }, [initialBoot, stopAweMoment]);
 
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -223,7 +286,18 @@ export function App() {
     }
   }, [lang]);
 
-  // Auto-Tour cycles through all 17 mathematical worlds every 14s
+  // Interactive Formula Symbol <-> Control Highlight visual effect
+  useEffect(() => {
+    if (!highlightedControlId) return;
+    const el = document.getElementById(highlightedControlId);
+    if (!el) return;
+    el.setAttribute('data-symbol-highlight', 'true');
+    return () => {
+      el.removeAttribute('data-symbol-highlight');
+    };
+  }, [highlightedControlId]);
+
+  // Auto-Tour cycles through all 21 mathematical worlds every 14s
   useEffect(() => {
     if (!autoTour) return;
     const timer = window.setInterval(() => {
@@ -241,18 +315,136 @@ export function App() {
     setLang((prev) => (prev === 'en' ? 'ko' : 'en'));
   }, []);
 
-  const handleSelectMode = useCallback((nextMode: FormulaMode) => {
-    setMode(nextMode);
-    sceneRef.current?.setMode(nextMode);
-  }, []);
+  const handleSelectMode = useCallback(
+    (nextMode: FormulaMode) => {
+      stopAweMoment();
+      setMode(nextMode);
+      setParams((prev) => {
+        if (!prev.fourierDrawMode) return prev;
+        return { ...prev, fourierDrawMode: false };
+      });
+      sceneRef.current?.setMode(nextMode);
+    },
+    [stopAweMoment]
+  );
 
-  const handleUpdateParams = useCallback((patch: Partial<SimulatorParams>) => {
-    setParams((prev) => {
-      const merged = { ...prev, ...patch };
-      sceneRef.current?.updateParams(patch);
-      return merged;
-    });
-  }, []);
+  // Curated Guided "Awe Moments" — choreographed mathematical stories per world!
+  const handleToggleAweMoment = useCallback(() => {
+    if (aweCaption) {
+      stopAweMoment();
+      handleUpdateParams({ bulletTime: false, longExposure: 0 });
+      return;
+    }
+
+    const ko = lang === 'ko';
+    const schedule = (ms: number, fn: () => void) => {
+      const id = window.setTimeout(fn, ms);
+      aweTimersRef.current.push(id);
+    };
+
+    if (mode === 'zeta') {
+      setAweCaption(
+        ko
+          ? '✨ 제1 비자명 영점 (t = 14.1347) 접근 중 — 원점 관통 순간 불릿 타임 진입!'
+          : '✨ Approaching 1st Non-Trivial Zero (t = 14.1347) — entering Bullet-Time at the origin!'
+      );
+      sceneRef.current?.resetZeta(13.25);
+      handleUpdateParams({ paused: false, speed: 1.0, bulletTime: false, zetaDepth3D: 0.45 });
+      schedule(1900, () => {
+        handleUpdateParams({ bulletTime: true, longExposure: 0.72 });
+        setAweCaption(
+          ko
+            ? '🌌 원점 (0, 0) 관통 — 소수(Prime)의 분포를 지배하는 공명 파동!'
+            : '🌌 Piercing (0, 0) — the harmonic resonance governing every prime number!'
+        );
+      });
+      schedule(6800, () => {
+        handleUpdateParams({ bulletTime: false, longExposure: 0.0 });
+        stopAweMoment();
+      });
+    } else if (mode === 'phyllotaxis') {
+      setAweCaption(
+        ko
+          ? '🌻 137.25° → 137.508°(황금각) 스위프 — 단 0.25° 차이로 빈틈이 사라지는 자연의 기적'
+          : '🌻 Sweeping 137.25° → 137.508° (Golden Angle) — watch gaps vanish at nature’s irrational optimum'
+      );
+      handleUpdateParams({ phylloAutoSweep: false, paused: false, phylloCount: 8500 });
+      const startTs = performance.now();
+      const tick = (now: number) => {
+        const u = Math.min(1, (now - startTs) / 6500);
+        const angle = u < 0.7 ? 137.25 + (GOLDEN_ANGLE_DEG - 137.25) * (u / 0.7) : GOLDEN_ANGLE_DEG;
+        handleUpdateParams({ phylloAngleDeg: angle });
+        if (u >= 0.7) {
+          setAweCaption(
+            ko
+              ? '✨ 정확히 137.507764° (360°/φ²) — 피보나치 나선이 빈틈없이 완성되었습니다!'
+              : '✨ Exact 137.507764° (360°/φ²) — perfect gapless Fibonacci spirals locked!'
+          );
+        }
+        if (u < 1) {
+          aweRafRef.current = requestAnimationFrame(tick);
+        } else {
+          schedule(2200, stopAweMoment);
+        }
+      };
+      aweRafRef.current = requestAnimationFrame(tick);
+    } else if (mode === 'threebody') {
+      setAweCaption(
+        ko
+          ? '∞ 단계 1/2: m₃ = 1.00 — 세 별이 영원히 춤추는 완벽한 8자 주기 궤도'
+          : '∞ Act 1/2: m₃ = 1.00 — eternal periodic Figure-8 gravitational choreography'
+      );
+      handleUpdateParams({ tbPreset: 'figure8', tbMass3: 1.0, paused: false, longExposure: 0.75 });
+      schedule(3600, () => {
+        handleUpdateParams({ tbMass3: 1.03 });
+        setAweCaption(
+          ko
+            ? '💥 단계 2/2: 질량을 단 +0.03만 변경 — 영원하던 질서가 중력 카오스로 붕괴!'
+            : '💥 Act 2/2: Mass nudged by just +0.03 — mathematical eternity shatters into chaos!'
+        );
+      });
+      schedule(9500, () => {
+        handleUpdateParams({ longExposure: 0 });
+        stopAweMoment();
+      });
+    } else if (mode === 'mandelbulb') {
+      setAweCaption(
+        ko
+          ? '🏛️ 차수 n = 2 → 8 실시간 변형 — 단일 수식에서 피어나는 3D 프랙탈 대성당'
+          : '🏛️ Morphing Power n = 2 → 8 — watching a 3D fractal cathedral crystallize live'
+      );
+      handleUpdateParams({ mandelbulbAutoMorph: false, mandelbulbAutoOrbit: true, paused: false });
+      const startTs = performance.now();
+      const tick = (now: number) => {
+        const u = Math.min(1, (now - startTs) / 7000);
+        const eased = u * u * (3 - 2 * u);
+        handleUpdateParams({ mandelbulbPower: 2.2 + 5.8 * eased });
+        if (u < 1) aweRafRef.current = requestAnimationFrame(tick);
+        else schedule(1800, stopAweMoment);
+      };
+      aweRafRef.current = requestAnimationFrame(tick);
+    } else if (mode === 'blackhole') {
+      setAweCaption(
+        ko
+          ? '🕳️ 솔라 가르강튀아 시네마틱 틸트 — 중력 렌즈로 휘어지는 광자구 & 강착원반'
+          : '🕳️ Solar Gargantua Cinematic Flyby — photons bending around the Schwarzschild photon sphere'
+      );
+      handleUpdateParams({ theme: 'solar', bhAutoOrbit: true, bhDiskGlow: 1.5, paused: false });
+      sceneRef.current?.setCameraPreset('macro');
+      schedule(7500, stopAweMoment);
+    } else {
+      setAweCaption(
+        ko
+          ? '✨ 장노출 라이트 페인팅 + 시네마틱 감상 시퀀스 진행 중…'
+          : '✨ Cinematic Long-Exposure Light Painting showcase active…'
+      );
+      handleUpdateParams({ paused: false, longExposure: 0.84, bloomStrength: 0.65 });
+      schedule(7500, () => {
+        handleUpdateParams({ longExposure: 0.0, bloomStrength: 0.35 });
+        stopAweMoment();
+      });
+    }
+  }, [aweCaption, handleUpdateParams, lang, mode, stopAweMoment]);
 
   const handleToggleSound = useCallback(async () => {
     if (!audioRef.current) return;
@@ -287,6 +479,22 @@ export function App() {
     sceneRef.current?.captureSnapshot();
   }, []);
 
+  const handleExportPoster = useCallback(() => {
+    const glCanvas = sceneRef.current?.getGlCanvas();
+    if (!glCanvas) return;
+    const meta = FORMULA_CATALOG[mode];
+    const text = FORMULA_I18N[lang][mode];
+    exportGalleryPoster({
+      glCanvas,
+      modeId: mode,
+      title: text.title,
+      liveFormula: telemetry.liveFormula,
+      meaning: text.meaning,
+      accentHex: meta.accentHex,
+      theme: params.theme,
+    });
+  }, [lang, mode, params.theme, telemetry.liveFormula]);
+
   const handleToggleRecord = useCallback(() => {
     if (!sceneRef.current) return;
     if (isRecording) {
@@ -311,6 +519,11 @@ export function App() {
   }, [lang, mode, params]);
 
   const handleResetCamera = useCallback(() => sceneRef.current?.resetCamera(), []);
+  const handleSetCameraPreset = useCallback(
+    (preset: CameraAnglePreset) => sceneRef.current?.setCameraPreset(preset),
+    []
+  );
+  const handleRecenterPoincare = useCallback(() => sceneRef.current?.recenterPoincare(), []);
   const handleJumpNextZero = useCallback(() => sceneRef.current?.jumpToNextZero(), []);
   const handleResetZeta = useCallback((t: number) => sceneRef.current?.resetZeta(t), []);
   const handleReplayEuler = useCallback(() => sceneRef.current?.replayEuler(), []);
@@ -330,11 +543,15 @@ export function App() {
     sceneRef.current?.setWaveCanvas(canvas);
   }, []);
 
-  // Global keyboard shortcuts
+  // Global keyboard shortcuts (including Shift hold-down Bullet-Time & X Split Compare)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'SELECT')) return;
+      if (e.key === 'Shift' && !e.repeat) {
+        handleUpdateParams({ bulletTime: true });
+        return;
+      }
       const lower = e.key.toLowerCase();
       if (e.code === 'Space') {
         e.preventDefault();
@@ -351,28 +568,87 @@ export function App() {
         void handleToggleSound();
       } else if (lower === 'l') {
         handleToggleLanguage();
+      } else if (lower === 'x') {
+        setParams((prev) => {
+          const splitCompare = !prev.splitCompare;
+          sceneRef.current?.updateParams({ splitCompare });
+          return { ...prev, splitCompare };
+        });
       } else if (lower === 'h' || e.key === 'Escape') {
         setCinemaMode((c) => (e.key === 'Escape' ? false : !c));
       }
     };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key === 'Shift') {
+        handleUpdateParams({ bulletTime: false });
+      }
+    };
+
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleResetCamera, handleSelectMode, handleToggleLanguage, handleToggleSound]);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
+  }, [handleResetCamera, handleSelectMode, handleToggleLanguage, handleToggleSound, handleUpdateParams]);
 
   const ui = UI_I18N[lang];
+  const cursorClass =
+    mode === 'turing' || (mode === 'fourier' && params.fourierDrawMode) || mode === 'domain'
+      ? 'cursor-crosshair'
+      : 'cursor-grab active:cursor-grabbing';
 
   return (
     <main className="relative w-screen h-screen overflow-hidden bg-[#0B0F19]">
-      <div
-        ref={glContainerRef}
-        className={`absolute inset-0 w-full h-full ${
-          mode === 'turing' ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'
-        }`}
-      />
+      <div ref={glContainerRef} className={`absolute inset-0 w-full h-full ${cursorClass}`} />
       <canvas
         ref={hudCanvasRef}
         className="absolute inset-0 w-full h-full block pointer-events-none"
       />
+
+      {/* Split-Screen A | B Draggable Curtain Overlay */}
+      {params.splitCompare && (
+        <SplitCurtainOverlay
+          mode={mode}
+          lang={lang}
+          ratio={params.splitRatio}
+          onChangeRatio={(r) => handleUpdateParams({ splitRatio: r })}
+        />
+      )}
+
+      {/* Draw-to-Fourier Floating Canvas Banner */}
+      {mode === 'fourier' && params.fourierDrawMode && !cinemaMode && (
+        <div className="fixed top-24 left-1/2 -translate-x-1/2 z-30 glass-panel border border-[#00F2FE]/60 rounded-full px-4 py-2 text-xs text-white flex items-center gap-2 shadow-[0_0_24px_rgba(0,242,254,0.3)] pointer-events-auto">
+          <Pencil className="w-3.5 h-3.5 text-[#00F2FE]" />
+          <span>{ui.fourierDrawBanner}</span>
+          <button
+            type="button"
+            onClick={() => handleUpdateParams({ fourierDrawMode: false })}
+            className="text-slate-400 hover:text-white ml-1 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Guided Awe Moment Story Caption Pill */}
+      {aweCaption && (
+        <div
+          id="awe-story-banner"
+          className="fixed top-24 left-1/2 -translate-x-1/2 z-30 glass-panel border border-[#FF2A85]/50 rounded-full px-4 py-2 text-xs text-white flex items-center gap-2 shadow-[0_0_24px_rgba(255,42,133,0.3)] pointer-events-auto max-w-[90vw]"
+        >
+          <Sparkles className="w-3.5 h-3.5 text-[#FF2A85] shrink-0 animate-pulse" />
+          <span className="truncate">{aweCaption}</span>
+          <button
+            type="button"
+            onClick={handleToggleAweMoment}
+            className="text-slate-400 hover:text-white ml-1 cursor-pointer shrink-0"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* Cinema Mode Minimal Exit Pill */}
       {cinemaMode && (
@@ -401,12 +677,17 @@ export function App() {
           isRecording={isRecording}
           shareCopied={shareCopied}
           autoTour={autoTour}
+          splitCompare={params.splitCompare}
+          bulletTime={params.bulletTime}
           onSelectMode={handleSelectMode}
           onToggleLanguage={handleToggleLanguage}
           onSnapshot={handleSnapshot}
+          onExportPoster={handleExportPoster}
           onToggleRecord={handleToggleRecord}
           onShareLink={() => void handleShareLink()}
           onToggleAutoTour={() => setAutoTour((t) => !t)}
+          onToggleSplitCompare={() => handleUpdateParams({ splitCompare: !params.splitCompare })}
+          onToggleBulletTime={() => handleUpdateParams({ bulletTime: !params.bulletTime })}
           onEnterCinema={() => setCinemaMode(true)}
         />
 
@@ -433,6 +714,8 @@ export function App() {
           onChangeTimbre={handleChangeTimbre}
           onUpdateParams={handleUpdateParams}
           onResetCamera={handleResetCamera}
+          onSetCameraPreset={handleSetCameraPreset}
+          onRecenterPoincare={handleRecenterPoincare}
           onJumpNextZero={handleJumpNextZero}
           onResetZeta={handleResetZeta}
           onReplayEuler={handleReplayEuler}
@@ -446,7 +729,30 @@ export function App() {
           onWaveCanvasReady={handleWaveCanvasReady}
         />
 
-        <FormulaCard mode={mode} lang={lang} liveFormula={telemetry.liveFormula} />
+        {/* Interactive Mandelbrot <-> Julia Explorer Minimap */}
+        {mode === 'fractal' && params.fractalType === 'julia' && !params.splitCompare && (
+          <MandelbrotMinimap
+            cRe={params.fractalCRe}
+            cIm={params.fractalCIm}
+            lang={lang}
+            onSelectC={(re, im) =>
+              handleUpdateParams({
+                fractalCRe: re,
+                fractalCIm: im,
+                fractalAutoMorph: false,
+              })
+            }
+          />
+        )}
+
+        <FormulaCard
+          mode={mode}
+          lang={lang}
+          liveFormula={telemetry.liveFormula}
+          aweActive={Boolean(aweCaption)}
+          onToggleAwe={handleToggleAweMoment}
+          onHighlightControl={setHighlightedControlId}
+        />
       </div>
     </main>
   );

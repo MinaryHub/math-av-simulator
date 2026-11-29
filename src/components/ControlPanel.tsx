@@ -3,6 +3,7 @@ import {
   Mic,
   MicOff,
   Pause,
+  Pencil,
   Play,
   RotateCcw,
   SkipForward,
@@ -21,14 +22,18 @@ import {
   LISSAJOUS_PRESETS,
   SUPERFORMULA_PRESETS,
 } from '../math/formulas';
+import { POINCARE_PRESETS } from '../math/polytopesAndBeauty';
 import { ORBITAL_PRESETS, TURING_PRESETS } from '../math/quantumAndPhysics';
 import { THEME_META } from '../three/shaders';
 import type {
+  CameraAnglePreset,
   ColorTheme,
+  DomainPreset,
   FormulaMode,
   FourierPreset,
   FractalType,
   MusicalScale,
+  PolytopeType,
   SimulatorParams,
   SynthTimbre,
   ThreeBodyPreset,
@@ -58,6 +63,8 @@ interface ControlPanelProps {
   onChangeTimbre: (t: SynthTimbre) => void;
   onUpdateParams: (next: Partial<SimulatorParams>) => void;
   onResetCamera: () => void;
+  onSetCameraPreset: (preset: CameraAnglePreset) => void;
+  onRecenterPoincare: () => void;
   onJumpNextZero: () => void;
   onResetZeta: (t: number) => void;
   onReplayEuler: () => void;
@@ -74,6 +81,9 @@ interface ControlPanelProps {
 const FOURIER_PRESET_IDS: FourierPreset[] = ['heart', 'star', 'infinity', 'square'];
 const THEME_IDS: ColorTheme[] = ['cyber', 'solar', 'aurora', 'arctic'];
 const THREEBODY_PRESET_IDS: ThreeBodyPreset[] = ['figure8', 'butterfly', 'lagrange', 'chaos'];
+const POLYTOPE_IDS: PolytopeType[] = ['tesseract', '16cell', '24cell'];
+const DOMAIN_PRESET_IDS: DomainPreset[] = ['zerosPoles', 'essential', 'sineLattice', 'vortex'];
+const CAMERA_PRESET_IDS: CameraAnglePreset[] = ['orbit', 'top', 'macro'];
 
 export function ControlPanel({
   mode,
@@ -98,6 +108,8 @@ export function ControlPanel({
   onChangeTimbre,
   onUpdateParams,
   onResetCamera,
+  onSetCameraPreset,
+  onRecenterPoincare,
   onJumpNextZero,
   onResetZeta,
   onReplayEuler,
@@ -125,11 +137,17 @@ export function ControlPanel({
       : `${xRatio.toFixed(2)}π (${params.eulerX.toFixed(2)})`;
 
   const navHint =
-    mode === 'turing'
-      ? ui.dragPaintHint
-      : mode === 'fractal'
-        ? ui.dragPanZoom
-        : ui.dragRotateZoom;
+    mode === 'fourier' && params.fourierDrawMode
+      ? ui.dragDrawHint
+      : mode === 'turing'
+        ? ui.dragPaintHint
+        : mode === 'poincare'
+          ? ui.dragHyperbolicHint
+          : mode === 'domain'
+            ? ui.dragPoleHint
+            : mode === 'fractal'
+              ? ui.dragPanZoom
+              : ui.dragRotateZoom;
 
   return (
     <>
@@ -227,6 +245,41 @@ export function ControlPanel({
               className="cyber-slider"
             />
           </div>
+
+          <div className="flex flex-col gap-1">
+            <div className="flex justify-between text-[11px]">
+              <span className="text-slate-400">{ui.longExposureLabel}</span>
+              <span className="font-mono tabular-nums text-[#FF2A85]">
+                {params.longExposure <= 0.02 ? 'OFF' : `${Math.round(params.longExposure * 100)}%`}
+              </span>
+            </div>
+            <input
+              id="slider-long-exposure"
+              type="range"
+              min={0}
+              max={0.93}
+              step={0.03}
+              value={params.longExposure}
+              onChange={(e) => onUpdateParams({ longExposure: parseFloat(e.target.value) })}
+              className="cyber-slider magenta"
+            />
+          </div>
+
+          {mode !== 'fractal' && mode !== 'turing' && mode !== 'poincare' && mode !== 'domain' && (
+            <div className="grid grid-cols-3 gap-1 pt-0.5">
+              {CAMERA_PRESET_IDS.map((cp) => (
+                <button
+                  key={cp}
+                  id={`btn-cam-${cp}`}
+                  type="button"
+                  onClick={() => onSetCameraPreset(cp)}
+                  className="glass-btn py-1 px-1.5 rounded-md text-[10px] text-slate-300 hover:text-[#00F2FE] cursor-pointer"
+                >
+                  {ui.cameraAngles[cp]}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Web Audio Generative Engine + Mic VJ Controls */}
@@ -583,12 +636,26 @@ export function ControlPanel({
         {/* 4. FOURIER */}
         {mode === 'fourier' && (
           <div className="flex flex-col gap-3">
+            <button
+              id="btn-fourier-draw"
+              type="button"
+              onClick={() => onUpdateParams({ fourierDrawMode: !params.fourierDrawMode })}
+              className={`glass-btn py-2 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer border transition ${
+                params.fourierDrawMode
+                  ? 'border-[#00F2FE] bg-[#00F2FE]/20 text-white shadow-[0_0_14px_rgba(0,242,254,0.35)]'
+                  : 'border-[#00F2FE]/35 text-[#00F2FE] hover:bg-[#00F2FE]/10'
+              }`}
+            >
+              <Pencil className="w-3.5 h-3.5" />
+              <span>{params.fourierDrawMode ? ui.fourierDrawActive : ui.fourierDrawBtn}</span>
+            </button>
+
             <div className="grid grid-cols-2 gap-1.5">
               {FOURIER_PRESET_IDS.map((pid) => (
                 <button
                   key={pid}
                   type="button"
-                  onClick={() => onUpdateParams({ fourierPreset: pid })}
+                  onClick={() => onUpdateParams({ fourierPreset: pid, fourierDrawMode: false })}
                   className={`glass-btn py-1.5 px-2 rounded-lg text-xs cursor-pointer ${
                     params.fourierPreset === pid ? 'tab-active' : 'text-slate-300'
                   }`}
@@ -596,6 +663,15 @@ export function ControlPanel({
                   {ui.fourierPresets[pid]}
                 </button>
               ))}
+              {params.fourierPreset === 'drawn' && (
+                <button
+                  type="button"
+                  onClick={() => onUpdateParams({ fourierPreset: 'drawn', fourierDrawMode: false })}
+                  className="col-span-2 glass-btn py-1.5 px-2 rounded-lg text-xs cursor-pointer tab-active"
+                >
+                  {ui.fourierPresets.drawn}
+                </button>
+              )}
             </div>
 
             <div className="flex flex-col gap-1">
@@ -606,6 +682,7 @@ export function ControlPanel({
                 </span>
               </div>
               <input
+                id="slider-fourier-terms"
                 type="range"
                 min={1}
                 max={32}
@@ -1764,6 +1841,297 @@ export function ControlPanel({
                 checked={params.customAutoOrbit}
                 onChange={(e) => onUpdateParams({ customAutoOrbit: e.target.checked })}
                 className="accent-pink-400 w-4 h-4 cursor-pointer"
+              />
+            </label>
+          </div>
+        )}
+
+        {/* 18. 3D MANDELBULB FRACTAL */}
+        {mode === 'mandelbulb' && (
+          <div className="flex flex-col gap-3">
+            <div className="grid grid-cols-2 gap-1.5">
+              {[8, 5, 11, 3].map((pow, idx) => (
+                <button
+                  key={pow}
+                  type="button"
+                  onClick={() => onUpdateParams({ mandelbulbPower: pow, mandelbulbAutoMorph: false })}
+                  className={`glass-btn py-1 px-2 rounded-lg text-[11px] cursor-pointer ${
+                    Math.abs(params.mandelbulbPower - pow) < 0.25 && !params.mandelbulbAutoMorph
+                      ? 'tab-active'
+                      : 'text-slate-200'
+                  }`}
+                >
+                  {ui.bulbPresetLabels[idx]}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <div className="flex justify-between text-xs">
+                <span className="text-slate-300">{ui.bulbPower}</span>
+                <span className="font-mono tabular-nums text-[#FB7185]">
+                  {params.mandelbulbPower.toFixed(2)}
+                </span>
+              </div>
+              <input
+                id="slider-bulb-power"
+                type="range"
+                min={2.0}
+                max={12.0}
+                step={0.1}
+                value={params.mandelbulbPower}
+                onChange={(e) =>
+                  onUpdateParams({ mandelbulbPower: parseFloat(e.target.value), mandelbulbAutoMorph: false })
+                }
+                className="cyber-slider magenta"
+              />
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <div className="flex justify-between text-xs">
+                <span className="text-slate-300">{ui.bulbZoom}</span>
+                <span className="font-mono tabular-nums text-[#00F2FE]">
+                  {params.mandelbulbZoom.toFixed(2)}×
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0.65}
+                max={2.4}
+                step={0.05}
+                value={params.mandelbulbZoom}
+                onChange={(e) => onUpdateParams({ mandelbulbZoom: parseFloat(e.target.value) })}
+                className="cyber-slider"
+              />
+            </div>
+
+            <label className="flex items-center justify-between text-xs text-slate-300 cursor-pointer">
+              <span>{ui.bulbAutoMorph}</span>
+              <input
+                type="checkbox"
+                checked={params.mandelbulbAutoMorph}
+                onChange={(e) => onUpdateParams({ mandelbulbAutoMorph: e.target.checked })}
+                className="accent-rose-400 w-4 h-4 cursor-pointer"
+              />
+            </label>
+
+            <label className="flex items-center justify-between text-xs text-slate-300 cursor-pointer">
+              <span>{ui.autoOrbit}</span>
+              <input
+                type="checkbox"
+                checked={params.mandelbulbAutoOrbit}
+                onChange={(e) => onUpdateParams({ mandelbulbAutoOrbit: e.target.checked })}
+                className="accent-[#00F2FE] w-4 h-4 cursor-pointer"
+              />
+            </label>
+          </div>
+        )}
+
+        {/* 19. HYPERBOLIC POINCARÉ DISK */}
+        {mode === 'poincare' && (
+          <div className="flex flex-col gap-3">
+            <div className="grid grid-cols-2 gap-1.5">
+              {POINCARE_PRESETS.map((pr) => (
+                <button
+                  key={pr.label}
+                  type="button"
+                  onClick={() => onUpdateParams({ poincareP: pr.p, poincareQ: pr.q })}
+                  className={`glass-btn py-1.5 px-2 rounded-lg text-xs font-mono cursor-pointer ${
+                    params.poincareP === pr.p && params.poincareQ === pr.q ? 'tab-active' : 'text-slate-200'
+                  }`}
+                >
+                  {pr.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <div className="flex justify-between text-xs">
+                <span className="text-slate-300">{ui.poincareP}</span>
+                <span className="font-mono tabular-nums text-teal-300">{params.poincareP}</span>
+              </div>
+              <input
+                id="slider-poincare-p"
+                type="range"
+                min={4}
+                max={9}
+                step={1}
+                value={params.poincareP}
+                onChange={(e) => onUpdateParams({ poincareP: parseInt(e.target.value, 10) })}
+                className="cyber-slider"
+              />
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <div className="flex justify-between text-xs">
+                <span className="text-slate-300">{ui.poincareQ}</span>
+                <span className="font-mono tabular-nums text-[#FF2A85]">{params.poincareQ}</span>
+              </div>
+              <input
+                type="range"
+                min={3}
+                max={7}
+                step={1}
+                value={params.poincareQ}
+                onChange={(e) => onUpdateParams({ poincareQ: parseInt(e.target.value, 10) })}
+                className="cyber-slider magenta"
+              />
+            </div>
+
+            <div className="flex items-center justify-between gap-2">
+              <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={params.poincareAutoDrift}
+                  onChange={(e) => onUpdateParams({ poincareAutoDrift: e.target.checked })}
+                  className="accent-teal-400 w-3.5 h-3.5 cursor-pointer"
+                />
+                <span>{ui.poincareAutoDrift}</span>
+              </label>
+              <button
+                type="button"
+                onClick={onRecenterPoincare}
+                className="glass-btn py-1 px-2.5 rounded-lg text-xs text-teal-300 cursor-pointer"
+              >
+                {ui.poincareCenterBtn}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* 20. 4D REGULAR POLYTOPES (TESSERACT / 16-CELL / 24-CELL) */}
+        {mode === 'tesseract' && (
+          <div className="flex flex-col gap-3">
+            <div className="flex flex-col gap-1.5">
+              {POLYTOPE_IDS.map((pid) => (
+                <button
+                  key={pid}
+                  type="button"
+                  onClick={() => onUpdateParams({ polytopeType: pid })}
+                  className={`glass-btn py-1.5 px-2.5 rounded-lg text-xs cursor-pointer ${
+                    params.polytopeType === pid ? 'tab-active' : 'text-slate-200'
+                  }`}
+                >
+                  {ui.polytopeTypes[pid]}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <div className="flex justify-between text-xs">
+                <span className="text-slate-300">{ui.polytopeSpeedXW}</span>
+                <span className="font-mono tabular-nums text-violet-300">
+                  {params.polytopeSpeedXW.toFixed(2)}×
+                </span>
+              </div>
+              <input
+                id="slider-poly-xw"
+                type="range"
+                min={0}
+                max={2.4}
+                step={0.05}
+                value={params.polytopeSpeedXW}
+                onChange={(e) => onUpdateParams({ polytopeSpeedXW: parseFloat(e.target.value) })}
+                className="cyber-slider"
+              />
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <div className="flex justify-between text-xs">
+                <span className="text-slate-300">{ui.polytopeSpeedYZ}</span>
+                <span className="font-mono tabular-nums text-[#FF2A85]">
+                  {params.polytopeSpeedYZ.toFixed(2)}×
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={2.4}
+                step={0.05}
+                value={params.polytopeSpeedYZ}
+                onChange={(e) => onUpdateParams({ polytopeSpeedYZ: parseFloat(e.target.value) })}
+                className="cyber-slider magenta"
+              />
+            </div>
+
+            <label className="flex items-center justify-between text-xs text-slate-300 cursor-pointer">
+              <span>{ui.autoOrbit}</span>
+              <input
+                type="checkbox"
+                checked={params.polytopeAutoOrbit}
+                onChange={(e) => onUpdateParams({ polytopeAutoOrbit: e.target.checked })}
+                className="accent-violet-400 w-4 h-4 cursor-pointer"
+              />
+            </label>
+          </div>
+        )}
+
+        {/* 21. COMPLEX ANALYSIS DOMAIN COLORING */}
+        {mode === 'domain' && (
+          <div className="flex flex-col gap-3">
+            <div className="grid grid-cols-2 gap-1.5">
+              {DOMAIN_PRESET_IDS.map((pid) => (
+                <button
+                  key={pid}
+                  type="button"
+                  onClick={() => onUpdateParams({ domainPreset: pid })}
+                  className={`glass-btn py-1.5 px-2 rounded-lg text-[11px] cursor-pointer ${
+                    params.domainPreset === pid ? 'tab-active' : 'text-slate-200'
+                  }`}
+                >
+                  {ui.domainPresets[pid]}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <div className="flex justify-between text-xs">
+                <span className="text-slate-300">{ui.domainPoleRe}</span>
+                <span className="font-mono tabular-nums text-[#00F2FE]">
+                  {params.domainPoleX.toFixed(2)}
+                </span>
+              </div>
+              <input
+                id="slider-domain-px"
+                type="range"
+                min={-2.0}
+                max={2.0}
+                step={0.04}
+                value={params.domainPoleX}
+                onChange={(e) =>
+                  onUpdateParams({ domainPoleX: parseFloat(e.target.value), domainAutoOrbit: false })
+                }
+                className="cyber-slider"
+              />
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <div className="flex justify-between text-xs">
+                <span className="text-slate-300">{ui.domainPoleIm}</span>
+                <span className="font-mono tabular-nums text-[#FF2A85]">
+                  {params.domainPoleY.toFixed(2)}
+                </span>
+              </div>
+              <input
+                type="range"
+                min={-2.0}
+                max={2.0}
+                step={0.04}
+                value={params.domainPoleY}
+                onChange={(e) =>
+                  onUpdateParams({ domainPoleY: parseFloat(e.target.value), domainAutoOrbit: false })
+                }
+                className="cyber-slider magenta"
+              />
+            </div>
+
+            <label className="flex items-center justify-between text-xs text-slate-300 cursor-pointer">
+              <span>{ui.autoOrbit}</span>
+              <input
+                type="checkbox"
+                checked={params.domainAutoOrbit}
+                onChange={(e) => onUpdateParams({ domainAutoOrbit: e.target.checked })}
+                className="accent-rose-400 w-4 h-4 cursor-pointer"
               />
             </label>
           </div>

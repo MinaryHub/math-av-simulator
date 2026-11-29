@@ -152,9 +152,18 @@ function samplePresetCurve(preset: FourierPreset, samples: number): Array<[numbe
   return pts;
 }
 
+export function setCustomDrawnFourierCoeffs(terms: FourierTerm[]): void {
+  if (terms.length > 0) {
+    FOURIER_CACHE.set('drawn', terms);
+  }
+}
+
 export function getFourierCoeffs(preset: FourierPreset): FourierTerm[] {
   const cached = FOURIER_CACHE.get(preset);
   if (cached) return cached;
+  if (preset === 'drawn') {
+    return getFourierCoeffs('heart');
+  }
 
   const N = 256;
   const pts = samplePresetCurve(preset, N);
@@ -547,6 +556,42 @@ export const FORMULA_CATALOG: Record<FormulaMode, FormulaMeta> = {
     latex: String.raw`\vec{r}(t) = \bigl(x(t),\; y(t),\; z(t)\bigr), \quad t \in [0, 2\pi]`,
     meaning: '',
   },
+  mandelbulb: {
+    id: 'mandelbulb',
+    shortKey: 'V',
+    tabLabel: '3D Mandelbulb',
+    title: '3D Mandelbulb Fractal · SDF Raymarch',
+    accentHex: '#FB7185',
+    latex: String.raw`\vec{z}_{k+1} = r^n \begin{pmatrix} \sin(n\theta)\cos(n\phi) \\ \sin(n\theta)\sin(n\phi) \\ \cos(n\theta) \end{pmatrix} + \vec{c}`,
+    meaning: '',
+  },
+  poincare: {
+    id: 'poincare',
+    shortKey: 'P',
+    tabLabel: 'Poincaré Disk',
+    title: 'Hyperbolic Geometry · Escher {p, q} Tessellation',
+    accentHex: '#2DD4BF',
+    latex: String.raw`ds^2 = \frac{4\,(dx^2 + dy^2)}{(1 - x^2 - y^2)^2}, \qquad \frac{1}{p} + \frac{1}{q} < \frac{1}{2}`,
+    meaning: '',
+  },
+  tesseract: {
+    id: 'tesseract',
+    shortKey: 'T',
+    tabLabel: '4D Tesseract',
+    title: '4D Regular Polytopes · SO(4) Projection',
+    accentHex: '#A78BFA',
+    latex: String.raw`\vec{p}_{3D} = \frac{s}{d - w}\,(x, y, z), \qquad R_{XW}(\alpha)\,R_{YZ}(\beta) \in SO(4)`,
+    meaning: '',
+  },
+  domain: {
+    id: 'domain',
+    shortKey: 'D',
+    tabLabel: 'Domain Coloring',
+    title: 'Complex Analysis · Conformal Domain Coloring',
+    accentHex: '#F43F5E',
+    latex: String.raw`w = f(z) = |f(z)|\,e^{i\arg f(z)}, \qquad \text{Hue} = \arg f(z)`,
+    meaning: '',
+  },
 };
 
 export const ALL_MODES: FormulaMode[] = [
@@ -567,5 +612,10 @@ export const ALL_MODES: FormulaMode[] = [
   'threebody',
   'blackhole',
   'custom',
+  'mandelbulb',
+  'poincare',
+  'tesseract',
+  'domain',
 ];
+
 

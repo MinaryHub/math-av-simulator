@@ -429,3 +429,345 @@ export const TURING_RENDER_FRAG = /* glsl */ `
     gl_FragColor = vec4(col, 1.0);
   }
 `;
+
+// =========================================================================
+// 18. 3D MANDELBULB FRACTAL (REAL-TIME GLSL SDF RAYMARCHING)
+// =========================================================================
+export const MANDELBULB_FRAG = /* glsl */ `
+  precision highp float;
+  varying vec2 vUv;
+
+  uniform vec2 uResolution;
+  uniform float uTime;
+  uniform float uYaw;
+  uniform float uPitch;
+  uniform float uPower;
+  uniform float uZoom;
+  uniform float uPulse;
+  uniform int uTheme;
+  ${GLSL_THEME_PALETTE}
+
+  // Returns vec2(distanceEstimate, orbitTrap)
+  vec2 mandelbulbDE(vec3 pos, float power) {
+    vec3 z = pos;
+    float dr = 1.0;
+    float r = 0.0;
+    float trap = 1e6;
+
+    for (int i = 0; i < 8; i++) {
+      r = length(z);
+      if (r > 2.2) break;
+      trap = min(trap, r);
+
+      float theta = acos(clamp(z.z / max(r, 1e-6), -1.0, 1.0));
+      float phi = atan(z.y, z.x);
+      dr = pow(r, power - 1.0) * power * dr + 1.0;
+
+      float zr = pow(r, power);
+      theta *= power;
+      phi *= power;
+
+      z = zr * vec3(
+        sin(theta) * cos(phi),
+        sin(theta) * sin(phi),
+        cos(theta)
+      ) + pos;
+    }
+    return vec2(0.5 * log(max(r, 1e-6)) * r / max(dr, 1e-6), clamp(trap, 0.0, 1.4));
+  }
+
+  vec3 calcNormal(vec3 p, float power) {
+    vec2 e = vec2(0.0018, -0.0018);
+    return normalize(
+      e.xyy * mandelbulbDE(p + e.xyy, power).x +
+      e.yyx * mandelbulbDE(p + e.yyx, power).x +
+      e.yxy * mandelbulbDE(p + e.yxy, power).x +
+      e.xxx * mandelbulbDE(p + e.xxx, power).x
+    );
+  }
+
+  void main() {
+    vec2 uv = (gl_FragCoord.xy - 0.5 * uResolution) / min(uResolution.x, uResolution.y);
+    float camDist = clamp(3.45 / max(0.35, uZoom), 1.55, 5.6);
+    vec3 ro = vec3(
+      camDist * cos(uPitch) * sin(uYaw),
+      camDist * sin(uPitch),
+      camDist * cos(uPitch) * cos(uYaw)
+    );
+    vec3 fwd = normalize(-ro);
+    vec3 right = normalize(cross(fwd, vec3(0.0, 1.0, 0.0)));
+    vec3 up = cross(right, fwd);
+    vec3 rd = normalize(fwd * 1.65 + right * uv.x + up * uv.y);
+
+    vec3 bg = vec3(0.043, 0.059, 0.098);
+    float glow = 0.0;
+    float t = 0.0;
+    float hitTrap = 0.0;
+    bool hit = false;
+    int steps = 0;
+
+    // Bounding sphere intersection (radius 1.55) for blazing fast empty-space skip
+    float b = dot(ro, rd);
+    float c = dot(ro, ro) - 1.55 * 1.55;
+    float disc = b * b - c;
+
+    if (disc > 0.0) {
+      float tMin = max(0.0, -b - sqrt(disc));
+      float tMax = -b + sqrt(disc);
+      t = tMin;
+      for (int i = 0; i < 68; i++) {
+        steps = i;
+        vec3 p = ro + rd * t;
+        vec2 de = mandelbulbDE(p, uPower);
+        glow += exp(-de.x * 20.0) * 0.012;
+        if (de.x < 0.0012 * max(1.0, t * 0.5)) {
+          hit = true;
+          hitTrap = de.y;
+          break;
+        }
+        t += de.x * 0.85;
+        if (t > tMax) break;
+      }
+    }
+
+    vec3 col = bg + themeRamp(0.32 + uPulse * 0.2, uTheme) * glow * 0.42;
+
+    if (hit) {
+      vec3 p = ro + rd * t;
+      vec3 n = calcNormal(p, uPower);
+      vec3 lightDir1 = normalize(vec3(0.7, 0.8, 0.5));
+      vec3 lightDir2 = normalize(vec3(-0.7, -0.35, -0.6));
+
+      float diff1 = max(0.0, dot(n, lightDir1));
+      float diff2 = max(0.0, dot(n, lightDir2));
+      float fres = pow(1.0 - max(0.0, dot(n, -rd)), 3.2);
+      vec3 halfV = normalize(lightDir1 - rd);
+      float spec = pow(max(0.0, dot(n, halfV)), 36.0);
+      float ao = pow(clamp(1.0 - float(steps) / 52.0, 0.06, 1.0), 1.65);
+
+      float colorIdx = clamp(hitTrap * 0.92 + 0.08 * sin(uTime * 0.35) + uPulse * 0.16, 0.0, 1.0);
+      vec3 baseCol = themeRamp(colorIdx, uTheme);
+      vec3 rimCol = themeRamp(clamp(colorIdx + 0.38, 0.0, 1.0), uTheme);
+
+      col = baseCol * (0.10 + 0.58 * diff1 + 0.16 * diff2) * ao;
+      col += rimCol * fres * 0.55 * ao;
+      col += vec3(0.95, 0.97, 1.0) * spec * 0.42 * ao;
+    }
+
+    gl_FragColor = vec4(col, 1.0);
+  }
+`;
+
+// =========================================================================
+// 19. HYPERBOLIC POINCARÉ DISK & ESCHER CIRCLE LIMIT TESSELLATION (GLSL)
+// =========================================================================
+export const POINCARE_FRAG = /* glsl */ `
+  precision highp float;
+  varying vec2 vUv;
+
+  uniform vec2 uResolution;
+  uniform float uTime;
+  uniform float uP;
+  uniform float uQ;
+  uniform vec2 uPan;
+  uniform float uPulse;
+  uniform int uTheme;
+  ${GLSL_THEME_PALETTE}
+
+  vec2 cmulP(vec2 a, vec2 b) { return vec2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x); }
+  vec2 cdivP(vec2 a, vec2 b) { return vec2(a.x * b.x + a.y * b.y, a.y * b.x - a.x * b.y) / max(1e-7, dot(b, b)); }
+
+  void main() {
+    vec2 uv = (gl_FragCoord.xy - 0.5 * uResolution) / min(uResolution.x, uResolution.y);
+    vec2 z = uv * 2.18;
+    float r2 = dot(z, z);
+    vec3 obsidian = vec3(0.043, 0.059, 0.098);
+
+    // Soft glowing horizon ring right outside the unit Poincaré disk |z| = 1
+    if (r2 >= 1.0) {
+      float rim = exp(-(sqrt(r2) - 1.0) * 24.0);
+      vec3 col = obsidian + themeRamp(0.65 + uPulse * 0.2, uTheme) * rim * 0.32;
+      gl_FragColor = vec4(col, 1.0);
+      return;
+    }
+
+    // Isometric Möbius translation inside the hyperbolic plane: T_a(z) = (z - a) / (1 - conj(a) * z)
+    vec2 a = uPan;
+    float aLen = length(a);
+    if (aLen > 0.90) a *= 0.90 / aLen;
+    vec2 conjA = vec2(a.x, -a.y);
+    vec2 p = cdivP(z - a, vec2(1.0, 0.0) - cmulP(conjA, z));
+
+    // Gentle rotational symmetry drift
+    float rot = uTime * 0.14;
+    float cr = cos(rot), sr = sin(rot);
+    p = mat2(cr, -sr, sr, cr) * p;
+
+    // Exact Coxeter (2, p, q) hyperbolic triangle reflection parameters
+    float piP = 3.14159265 / max(3.0, uP);
+    float piQ = 3.14159265 / max(3.0, uQ);
+    float sinA = sin(piP);
+    float cosB = cos(piQ);
+    float denom = sqrt(max(0.004, cosB * cosB - sinA * sinA));
+    float cx = cosB / denom;
+    float rad = sinA / denom;
+    float rad2 = rad * rad;
+    // Outward normal to the ray theta = pi/p (positive when ABOVE the wedge 0 <= theta <= pi/p!)
+    vec2 rayN = vec2(-sin(piP), cos(piP));
+
+    float parity = 0.0;
+    float folds = 0.0;
+
+    for (int i = 0; i < 40; i++) {
+      bool changed = false;
+      if (p.y < 0.0) {
+        p.y = -p.y;
+        parity = 1.0 - parity;
+        changed = true;
+      }
+      float dRay = dot(p, rayN);
+      if (dRay > 0.0) {
+        p -= 2.0 * dRay * rayN;
+        parity = 1.0 - parity;
+        changed = true;
+      }
+      vec2 diff = p - vec2(cx, 0.0);
+      float d2 = dot(diff, diff);
+      if (d2 < rad2) {
+        p = vec2(cx, 0.0) + diff * (rad2 / max(1e-6, d2));
+        parity = 1.0 - parity;
+        folds += 1.0;
+        changed = true;
+      }
+      if (!changed) break;
+    }
+
+    // Distance to the 3 hyperbolic geodesic mirrors of the fundamental triangle
+    float distEdge1 = abs(p.y);
+    float distEdge2 = abs(dot(p, rayN));
+    float distEdge3 = abs(length(p - vec2(cx, 0.0)) - rad);
+    float metricScale = max(0.035, 1.0 - dot(p, p));
+
+    // Polygon boundary (mirror 3) glows brightest; internal triangle bisectors shimmer softly
+    float polyEdge = exp(-(distEdge3 / metricScale) * 28.0);
+    float fineEdge = exp(-(min(distEdge1, distEdge2) / metricScale) * 44.0);
+
+    // Rich stained-glass Escher alternating tiles (kept below bloom threshold so only filigree arcs bloom!)
+    float depthT = clamp(folds / 14.0, 0.0, 1.0);
+    float tileHeat = parity > 0.5
+      ? mix(0.16, 0.44, depthT)
+      : mix(0.56, 0.86, 1.0 - depthT * 0.45);
+
+    vec3 tileCol = themeRamp(clamp(tileHeat + uPulse * 0.14, 0.0, 1.0), uTheme);
+    tileCol *= parity > 0.5 ? 0.16 : 0.36;
+
+    vec3 lineCol = themeRamp(0.92, uTheme);
+    vec3 col = tileCol + lineCol * (polyEdge * 0.72 + fineEdge * 0.18);
+
+    // Clean hyperbolic boundary ring at |z| = 1
+    float rNorm = sqrt(r2);
+    float edgeFade = smoothstep(1.0, 0.94, rNorm);
+    float boundaryRing = exp(-abs(rNorm - 0.992) * 65.0);
+    col = mix(obsidian, col, edgeFade) + themeRamp(0.75, uTheme) * boundaryRing * 0.62;
+
+    gl_FragColor = vec4(col, 1.0);
+  }
+`;
+
+// =========================================================================
+// 21. COMPLEX ANALYSIS DOMAIN COLORING & CONFORMAL MAPPING (GLSL)
+// =========================================================================
+export const DOMAIN_COLORING_FRAG = /* glsl */ `
+  precision highp float;
+  varying vec2 vUv;
+
+  uniform vec2 uResolution;
+  uniform float uTime;
+  uniform int uPreset;
+  uniform vec2 uPole;
+  uniform float uPulse;
+  uniform int uTheme;
+  ${GLSL_THEME_PALETTE}
+
+  vec2 cmul(vec2 a, vec2 b) { return vec2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x); }
+  vec2 cdiv(vec2 a, vec2 b) { return vec2(a.x * b.x + a.y * b.y, a.y * b.x - a.x * b.y) / max(1e-7, dot(b, b)); }
+  vec2 cexp(vec2 z) { return exp(clamp(z.x, -14.0, 14.0)) * vec2(cos(z.y), sin(z.y)); }
+  vec2 csin(vec2 z) {
+    float ey = exp(clamp(z.y, -10.0, 10.0));
+    float emy = exp(clamp(-z.y, -10.0, 10.0));
+    return vec2(sin(z.x) * 0.5 * (ey + emy), cos(z.x) * 0.5 * (ey - emy));
+  }
+  vec2 cpowN(vec2 z, int n) {
+    vec2 r = vec2(1.0, 0.0);
+    for (int i = 0; i < 6; i++) {
+      if (i >= n) break;
+      r = cmul(r, z);
+    }
+    return r;
+  }
+
+  vec3 hsv2rgb(vec3 c) {
+    vec3 p = abs(fract(c.xxx + vec3(1.0, 2.0/3.0, 1.0/3.0)) * 6.0 - 3.0);
+    return c.z * mix(vec3(1.0), clamp(p - 1.0, 0.0, 1.0), c.y);
+  }
+
+  void main() {
+    vec2 uv = (gl_FragCoord.xy - 0.5 * uResolution) / min(uResolution.x, uResolution.y);
+    vec2 z = uv * 3.4;
+    vec2 w = vec2(1.0, 0.0);
+
+    if (uPreset == 0) {
+      // Zeros & Poles Dance: f(z) = (z - z1)(z - z2) / ((z - p1)(z - uPole))
+      vec2 z1 = vec2(cos(uTime * 0.55) * 0.95, sin(uTime * 0.55) * 0.72);
+      vec2 z2 = -z1;
+      vec2 p1 = vec2(-0.85 * sin(uTime * 0.38), 0.85 * cos(uTime * 0.38));
+      vec2 p2 = uPole;
+      vec2 num = cmul(z - z1, z - z2);
+      vec2 den = cmul(z - p1, z - p2);
+      w = cdiv(num, den);
+    } else if (uPreset == 1) {
+      // Picard's Essential Singularity: f(z) = exp(1.35 / (z - uPole * 0.4))
+      vec2 d = z - uPole * 0.35;
+      w = cexp(cdiv(vec2(1.35, 0.25 * sin(uTime * 0.6)), d));
+    } else if (uPreset == 2) {
+      // Complex Sine Lattice: f(z) = sin(z^2 + 0.3*uPole) / (z^2 - 1)
+      vec2 z2 = cmul(z, z);
+      w = cdiv(csin(z2 * 1.15 + uPole * 0.6 + vec2(0.0, uTime * 0.35)), z2 - vec2(1.0, 0.0));
+    } else {
+      // Rational 5-fold Conformal Vortex: f(z) = (z^5 - 1) / (z^3 - uPole)
+      vec2 num = cpowN(z, 5) - vec2(cos(uTime * 0.4), sin(uTime * 0.4));
+      vec2 den = cpowN(z, 3) - uPole;
+      w = cdiv(num, den);
+    }
+
+    float mag = length(w);
+    float arg = atan(w.y, w.x); // [-pi, pi]
+    float hue = fract(arg / 6.2831853 + 0.5 + uTime * 0.03);
+
+    // Logarithmic modulus rings (isopotential contours) & conformal phase rays
+    float logMag = log2(max(1e-6, mag));
+    float ringF = fract(logMag);
+    float phaseF = fract((arg / 6.2831853 + 0.5) * 12.0);
+
+    float ringLine = smoothstep(0.038, 0.0, min(ringF, 1.0 - ringF));
+    float rayLine = smoothstep(0.032, 0.0, min(phaseF, 1.0 - phaseF));
+
+    // Rich velvet stained-glass jewel tones: zeros dip dark, poles gleam softly, contours stay razor-sharp!
+    float lightness = 0.5 + 0.46 * atan(logMag * 0.52) / 1.5708;
+    vec3 spectrum = hsv2rgb(vec3(hue, 0.88, 0.78));
+    vec3 themed = themeRamp(fract(hue + 0.15), uTheme);
+    vec3 col = mix(spectrum, themed, 0.35) * (0.12 + 0.44 * lightness);
+
+    // Crisp terraced shading + luminous conformal grid lines
+    col *= 0.78 + 0.22 * ringF;
+    col += mix(vec3(0.95, 0.98, 1.0), themeRamp(0.86, uTheme), 0.45) * (ringLine * 0.34 + rayLine * 0.14);
+    col *= 1.0 + uPulse * 0.22;
+
+    // Smooth obsidian framing vignette toward edges
+    float vig = smoothstep(1.65, 0.42, length(uv));
+    col = mix(vec3(0.043, 0.059, 0.098), col, 0.15 + 0.85 * vig);
+
+    gl_FragColor = vec4(col, 1.0);
+  }
+`;
+

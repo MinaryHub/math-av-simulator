@@ -1,21 +1,34 @@
 import { useMemo, useState } from 'react';
 import katex from 'katex';
-import { ChevronDown, ChevronUp } from 'lucide-react';
+import { ChevronDown, ChevronUp, Sparkles, Square } from 'lucide-react';
 import { FORMULA_I18N, UI_I18N, type Language } from '../i18n/translations';
 import { FORMULA_CATALOG } from '../math/formulas';
+import { FORMULA_TERM_HINTS } from '../math/polytopesAndBeauty';
 import type { FormulaMode } from '../types';
 
 interface FormulaCardProps {
   mode: FormulaMode;
   lang: Language;
   liveFormula: string;
+  aweActive: boolean;
+  onToggleAwe: () => void;
+  onHighlightControl: (controlId: string | null) => void;
 }
 
-export function FormulaCard({ mode, lang, liveFormula }: FormulaCardProps) {
+export function FormulaCard({
+  mode,
+  lang,
+  liveFormula,
+  aweActive,
+  onToggleAwe,
+  onHighlightControl,
+}: FormulaCardProps) {
   const [collapsed, setCollapsed] = useState(false);
+  const [hoveredSymbol, setHoveredSymbol] = useState<string | null>(null);
   const meta = FORMULA_CATALOG[mode];
   const text = FORMULA_I18N[lang][mode];
   const ui = UI_I18N[lang];
+  const termHints = FORMULA_TERM_HINTS[mode] ?? [];
 
   const renderedHtml = useMemo(() => {
     return katex.renderToString(meta.latex, {
@@ -24,12 +37,14 @@ export function FormulaCard({ mode, lang, liveFormula }: FormulaCardProps) {
     });
   }, [meta.latex]);
 
+  const activeHint = termHints.find((h) => h.symbol === hoveredSymbol);
+
   return (
     <section
       aria-label={ui.formulaCardAria}
-      className="fixed bottom-3 left-3 z-20 max-w-[calc(100vw-24px)] sm:max-w-[460px] glass-panel rounded-2xl p-4 pointer-events-auto"
+      className="fixed bottom-3 left-3 z-20 max-w-[calc(100vw-24px)] sm:max-w-[456px] glass-panel rounded-2xl p-4 pointer-events-auto"
     >
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <span
             className="w-2 h-2 rounded-full shrink-0"
@@ -42,22 +57,82 @@ export function FormulaCard({ mode, lang, liveFormula }: FormulaCardProps) {
             {text.title}
           </h2>
         </div>
-        <button
-          type="button"
-          onClick={() => setCollapsed((c) => !c)}
-          className="text-[11px] text-slate-400 hover:text-white px-1.5 py-0.5 rounded flex items-center gap-0.5 cursor-pointer shrink-0"
-        >
-          <span>{collapsed ? ui.expand : ui.collapse}</span>
-          {collapsed ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-        </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            id="btn-awe-moment"
+            type="button"
+            onClick={onToggleAwe}
+            className={`px-2 py-0.5 rounded-lg text-[11px] font-medium flex items-center gap-1 cursor-pointer border transition ${
+              aweActive
+                ? 'border-[#FF2A85]/70 bg-[#FF2A85]/20 text-[#FF2A85]'
+                : 'border-[#00F2FE]/40 bg-[#00F2FE]/10 text-[#00F2FE] hover:bg-[#00F2FE]/20'
+            }`}
+          >
+            {aweActive ? <Square className="w-2.5 h-2.5 fill-current" /> : <Sparkles className="w-3 h-3" />}
+            <span>{aweActive ? ui.aweStopBtn : ui.aweMomentBtn}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setCollapsed((c) => !c)}
+            className="text-[11px] text-slate-400 hover:text-white px-1.5 py-0.5 rounded flex items-center gap-0.5 cursor-pointer shrink-0"
+          >
+            <span>{collapsed ? ui.expand : ui.collapse}</span>
+            {collapsed ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+          </button>
+        </div>
       </div>
 
       {!collapsed && (
         <div className="mt-2.5">
           <div
-            className="katex-formula py-2 px-3 rounded-xl bg-black/35 border border-white/5 overflow-x-auto mb-2.5"
+            className="katex-formula py-2 px-3 rounded-xl bg-black/35 border border-white/5 overflow-x-auto mb-2"
             dangerouslySetInnerHTML={{ __html: renderedHtml }}
           />
+
+          {/* Interactive Formula Symbol <-> Control Highlight Pills */}
+          {termHints.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 mb-2">
+              {termHints.map((hint) => {
+                const isHover = hoveredSymbol === hint.symbol;
+                return (
+                  <button
+                    key={hint.symbol}
+                    type="button"
+                    onMouseEnter={() => {
+                      setHoveredSymbol(hint.symbol);
+                      onHighlightControl(hint.controlId);
+                    }}
+                    onMouseLeave={() => {
+                      setHoveredSymbol(null);
+                      onHighlightControl(null);
+                    }}
+                    onClick={() => {
+                      const el = document.getElementById(hint.controlId);
+                      if (el) {
+                        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                        el.focus();
+                      }
+                      onHighlightControl(hint.controlId);
+                      setHoveredSymbol((prev) => (prev === hint.symbol ? null : hint.symbol));
+                    }}
+                    className={`px-2 py-0.5 rounded-md font-mono text-[10px] border transition cursor-pointer ${
+                      isHover
+                        ? 'border-[#00F2FE] bg-[#00F2FE]/20 text-white shadow-[0_0_10px_rgba(0,242,254,0.4)]'
+                        : 'border-white/12 bg-white/[0.04] text-slate-300 hover:text-[#00F2FE]'
+                    }`}
+                  >
+                    {hint.symbol}
+                  </button>
+                );
+              })}
+              {activeHint && (
+                <span className="text-[11px] text-[#00F2FE] leading-snug">
+                  → {lang === 'ko' ? activeHint.ko : activeHint.en}
+                </span>
+              )}
+            </div>
+          )}
+
           <div className="font-mono text-xs tabular-nums text-[#00F2FE] mb-2 truncate">
             {liveFormula}
           </div>

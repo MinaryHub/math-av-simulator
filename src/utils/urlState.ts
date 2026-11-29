@@ -5,6 +5,7 @@ const VALID_MODES = new Set<string>([
   'zeta', 'euler', 'lorenz', 'fourier', 'phyllotaxis', 'fractal', 'hopf',
   'chladni', 'klein', 'lissajous', 'superformula', 'pendulum',
   'orbital', 'turing', 'threebody', 'blackhole', 'custom',
+  'mandelbulb', 'poincare', 'tesseract', 'domain',
 ]);
 
 const VALID_THEMES = new Set<string>(['cyber', 'solar', 'aurora', 'arctic']);
@@ -31,6 +32,7 @@ export function parseUrlState(): ParsedUrlState {
     const numKeys: Array<[string, keyof SimulatorParams]> = [
       ['speed', 'speed'],
       ['bloom', 'bloomStrength'],
+      ['trail', 'longExposure'],
       ['sigma', 'sigma'],
       ['rho', 'rho'],
       ['beta', 'beta'],
@@ -44,6 +46,9 @@ export function parseUrlState(): ParsedUrlState {
       ['orbM', 'orbM'],
       ['feed', 'turingFeed'],
       ['kill', 'turingKill'],
+      ['power', 'mandelbulbPower'],
+      ['pp', 'poincareP'],
+      ['pq', 'poincareQ'],
     ];
 
     for (const [qKey, pKey] of numKeys) {
@@ -55,6 +60,8 @@ export function parseUrlState(): ParsedUrlState {
         }
       }
     }
+
+    if (sp.get('split') === '1') result.paramsPatch.splitCompare = true;
 
     const cx = sp.get('cx');
     const cy = sp.get('cy');
@@ -75,6 +82,8 @@ export function buildShareUrl(mode: FormulaMode, lang: Language, params: Simulat
   sp.set('lang', lang);
   sp.set('theme', params.theme);
   if (params.bloomStrength > 0.02) sp.set('bloom', params.bloomStrength.toFixed(2));
+  if (params.longExposure > 0.05) sp.set('trail', params.longExposure.toFixed(2));
+  if (params.splitCompare) sp.set('split', '1');
   if (mode === 'lorenz') {
     sp.set('sigma', params.sigma.toFixed(1));
     sp.set('rho', params.rho.toFixed(1));
@@ -97,6 +106,11 @@ export function buildShareUrl(mode: FormulaMode, lang: Language, params: Simulat
     sp.set('cx', params.customX);
     sp.set('cy', params.customY);
     sp.set('cz', params.customZ);
+  } else if (mode === 'mandelbulb') {
+    sp.set('power', params.mandelbulbPower.toFixed(2));
+  } else if (mode === 'poincare') {
+    sp.set('pp', String(params.poincareP));
+    sp.set('pq', String(params.poincareQ));
   }
   url.search = sp.toString();
   return url.toString();

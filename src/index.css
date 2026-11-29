@@ -103,3 +103,11 @@ input[type="range"].cyber-slider.magenta::-webkit-slider-thumb {
   font-size: 1.08rem;
   color: #f4f9ff;
 }
+
+[data-symbol-highlight="true"] {
+  outline: 2px solid #00F2FE !important;
+  outline-offset: 4px;
+  box-shadow: 0 0 18px rgba(0, 242, 254, 0.72) !important;
+  border-radius: 8px;
+}
+

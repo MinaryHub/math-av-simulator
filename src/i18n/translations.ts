@@ -1,4 +1,13 @@
-import type { ColorTheme, FormulaMode, FourierPreset, SynthTimbre, ThreeBodyPreset } from '../types';
+import type {
+  CameraAnglePreset,
+  ColorTheme,
+  DomainPreset,
+  FormulaMode,
+  FourierPreset,
+  PolytopeType,
+  SynthTimbre,
+  ThreeBodyPreset,
+} from '../types';
 
 export type Language = 'en' | 'ko';
 
@@ -16,6 +25,9 @@ export interface UIStrings {
   dragRotateZoom: string;
   dragPanZoom: string;
   dragPaintHint: string;
+  dragDrawHint: string;
+  dragHyperbolicHint: string;
+  dragPoleHint: string;
   play: string;
   pause: string;
   playPauseTitle: string;
@@ -30,6 +42,8 @@ export interface UIStrings {
   simSpeed: string;
   // Creator tools & Visuals
   snapshotTitle: string;
+  posterBtn: string;
+  posterTitle: string;
   recordStart: string;
   recordStop: string;
   shareTitle: string;
@@ -38,6 +52,13 @@ export interface UIStrings {
   tourStop: string;
   cinemaHide: string;
   cinemaExit: string;
+  compareLabel: string;
+  compareTitle: string;
+  aweMomentBtn: string;
+  aweStopBtn: string;
+  bulletTimeLabel: string;
+  longExposureLabel: string;
+  cameraAngles: Record<CameraAnglePreset, string>;
   themeLabel: string;
   themeNames: Record<ColorTheme, string>;
   bloomLabel: string;
@@ -67,6 +88,9 @@ export interface UIStrings {
   fourierCirclesUnit: (n: number) => string;
   fourierDepth3D: string;
   fourierClear: string;
+  fourierDrawBtn: string;
+  fourierDrawActive: string;
+  fourierDrawBanner: string;
   fourierPresets: Record<FourierPreset, string>;
   // 5. Phyllotaxis
   phylloAngle: string;
@@ -80,6 +104,7 @@ export interface UIStrings {
   fractalAutoMorph: string;
   fractalBaseZoom: string;
   fractalIterations: string;
+  fractalMapHint: string;
   juliaPresetNames: [string, string, string, string];
   // 7. Hopf
   hopfDensity: string;
@@ -141,6 +166,24 @@ export interface UIStrings {
   customParamB: string;
   customHint: string;
   customPresetLabels: [string, string, string, string];
+  // 18. 3D Mandelbulb
+  bulbPower: string;
+  bulbZoom: string;
+  bulbAutoMorph: string;
+  bulbPresetLabels: [string, string, string, string];
+  // 19. Poincaré Hyperbolic Disk
+  poincareP: string;
+  poincareQ: string;
+  poincareAutoDrift: string;
+  poincareCenterBtn: string;
+  // 20. 4D Regular Polytopes
+  polytopeSpeedXW: string;
+  polytopeSpeedYZ: string;
+  polytopeTypes: Record<PolytopeType, string>;
+  // 21. Complex Domain Coloring
+  domainPoleRe: string;
+  domainPoleIm: string;
+  domainPresets: Record<DomainPreset, string>;
   // Formula Card
   formulaCardAria: string;
   collapse: string;
@@ -252,6 +295,30 @@ export const FORMULA_I18N: Record<Language, Record<FormulaMode, FormulaText>> = 
       meaning:
         'Type any mathematical equations for x(t), y(t), and z(t) using sin, cos, exp, pow, a, b, and pi. Our zero-eval compiler transforms your formula live into a glowing 3D neon sculpture with racing comets.',
     },
+    mandelbulb: {
+      tabLabel: '3D Mandelbulb',
+      title: '3D Mandelbulb Fractal · SDF Raymarch',
+      meaning:
+        'Extending the 2D Mandelbrot set into spherical 3D coordinates births an alien cosmic cathedral of infinite fractal spires. Drag to orbit or morph the power exponent n to watch entire worlds crystallize from a single equation.',
+    },
+    poincare: {
+      tabLabel: 'Poincaré Disk',
+      title: 'Hyperbolic Geometry · Escher {p, q} Tessellation',
+      meaning:
+        'Beyond Euclid’s parallel postulate lies hyperbolic space, where infinitely many congruent polygons shrink gracefully toward the horizon circle—just like M.C. Escher’s Circle Limit. Drag anywhere to swim freely across curved infinity.',
+    },
+    tesseract: {
+      tabLabel: '4D Tesseract',
+      title: '4D Regular Polytopes · SO(4) Projection',
+      meaning:
+        'A 4D hypercube (Tesseract) and self-dual 24-Cell undergoing true Clifford double rotation in orthogonal 4D planes. As cells rotate through the 4th dimension w, inner and outer volumes invert smoothly inside-out.',
+    },
+    domain: {
+      tabLabel: 'Domain Coloring',
+      title: 'Complex Analysis · Conformal Domain Coloring',
+      meaning:
+        'Every point z in the complex plane is painted by the phase angle arg f(z) and contoured by log|f(z)|. Watch rainbow petals and logarithmic spirals bloom around zeros and poles—drag directly on the canvas to sculpt the field.',
+    },
   },
   ko: {
     zeta: {
@@ -356,6 +423,30 @@ export const FORMULA_I18N: Record<Language, Record<FormulaMode, FormulaText>> = 
       meaning:
         'x(t), y(t), z(t) 수식을 직접 입력하면 안전한 수식 파서가 즉시 3D 발광 네온 조형물로 변환합니다. sin, cos, exp, pow, a, b, pi를 조합해 나만의 수학 우주를 만들어 보세요.',
     },
+    mandelbulb: {
+      tabLabel: '3D 만델벌브',
+      title: '3D Mandelbulb Fractal · SDF Raymarch',
+      meaning:
+        '2D 만델브로트 집합을 3차원 구면좌표계로 승화시킨 무한 디테일의 우주 대성당 조각입니다. 드래그로 궤도를 회전하거나 차수 n을 변형하며 하나의 수식에서 탄생하는 외계 건축미를 감상하세요.',
+    },
+    poincare: {
+      tabLabel: '푸앵카레 쌍곡원판',
+      title: 'Hyperbolic Geometry · Escher {p, q} Tessellation',
+      meaning:
+        '유클리드의 평행선 공준을 넘어선 쌍곡 기하학의 세계입니다. M.C. 에셔의 판화처럼 원판 경계로 갈수록 무한히 많은 합동 도형이 우아하게 축소되며 반복됩니다. 화면을 드래그해 쌍곡 평면을 자유롭게 유영하세요.',
+    },
+    tesseract: {
+      tabLabel: '4D 초입방체',
+      title: '4D Regular Polytopes · SO(4) Projection',
+      meaning:
+        '4차원 정팔포체(테서랙트)와 자기쌍대 24포체가 직교하는 4D 평면(XW, YZ)에서 클리포드 이중 회전을 수행합니다. 4번째 차원 w를 통과하며 안쪽과 바깥쪽 정육면체가 끝없이 뒤집히는 대칭미를 체험하세요.',
+    },
+    domain: {
+      tabLabel: '복소 도메인 컬러링',
+      title: 'Complex Analysis · Conformal Domain Coloring',
+      meaning:
+        '복소평면의 모든 점 z를 함수값 f(z)의 편각(색상)과 로그 크기(등고선)로 채색합니다. 영점과 극점 주변에서 무지개 꽃잎과 등각 소용돌이가 피어나며, 화면을 드래그해 극점을 직접 움직일 수 있습니다.',
+    },
   },
 };
 
@@ -368,6 +459,9 @@ export const UI_I18N: Record<Language, UIStrings> = {
     dragRotateZoom: 'Drag to orbit · Scroll to zoom',
     dragPanZoom: 'Drag to pan · Scroll to zoom',
     dragPaintHint: 'Drag on canvas to paint chemicals',
+    dragDrawHint: 'Draw any closed curve on canvas!',
+    dragHyperbolicHint: 'Drag to swim across hyperbolic space',
+    dragPoleHint: 'Drag on canvas to move complex pole',
     play: 'Play',
     pause: 'Pause',
     playPauseTitle: 'Play / Pause (Space)',
@@ -381,6 +475,8 @@ export const UI_I18N: Record<Language, UIStrings> = {
     masterVolume: 'Master Volume',
     simSpeed: 'Simulation Speed',
     snapshotTitle: 'Save HD PNG Snapshot (HUD-free)',
+    posterBtn: 'Poster',
+    posterTitle: 'Export Framed Museum Gallery Art Poster (PNG)',
     recordStart: 'REC',
     recordStop: 'STOP',
     shareTitle: 'Copy shareable URL with current parameters',
@@ -389,6 +485,13 @@ export const UI_I18N: Record<Language, UIStrings> = {
     tourStop: 'Stop Tour',
     cinemaHide: 'Cinema (H)',
     cinemaExit: 'Exit Cinema (H)',
+    compareLabel: 'A | B',
+    compareTitle: 'Toggle Split-Screen A | B Comparison (Key: X)',
+    aweMomentBtn: 'Play Awe Moment',
+    aweStopBtn: 'Stop Story',
+    bulletTimeLabel: 'Slow-Mo (Shift)',
+    longExposureLabel: 'Long-Exposure Silk Trails',
+    cameraAngles: { orbit: 'Orbit', top: 'Top Mandala', macro: 'Macro' },
     themeLabel: 'Palette',
     themeNames: { cyber: 'Cyber', solar: 'Solar', aurora: 'Aurora', arctic: 'Arctic' },
     bloomLabel: 'HDR Bloom Glow',
@@ -414,11 +517,15 @@ export const UI_I18N: Record<Language, UIStrings> = {
     fourierCirclesUnit: (n) => `${n} circles`,
     fourierDepth3D: '3D Time Helix Depth',
     fourierClear: 'Clear & Redraw Curve',
+    fourierDrawBtn: 'Draw Your Own Curve',
+    fourierDrawActive: 'Drawing Mode ON (Drag Canvas)',
+    fourierDrawBanner: 'Draw any shape on the canvas — release to decompose into glowing Fourier epicycles!',
     fourierPresets: {
       heart: 'Heart ♥',
       star: 'Star ★',
       infinity: 'Infinity ∞',
       square: 'Square □',
+      drawn: 'My Drawing ✎',
     },
     phylloAngle: 'Divergence Angle (θ)',
     phylloCount: 'Seed Count (N)',
@@ -430,6 +537,7 @@ export const UI_I18N: Record<Language, UIStrings> = {
     fractalAutoMorph: 'Live complex orbit morph',
     fractalBaseZoom: 'Base Zoom',
     fractalIterations: 'Max Iterations',
+    fractalMapHint: 'Drag across Mandelbrot boundary to morph Julia set',
     juliaPresetNames: ['Dragon Spiral', 'Douady Rabbit', 'Coral Galaxy', 'Golden Dendrite'],
     hopfDensity: 'Fiber Density (Villarceau)',
     hopfFibersUnit: (n) => `${n} fibers`,
@@ -462,7 +570,7 @@ export const UI_I18N: Record<Language, UIStrings> = {
     pendSwarm: 'Swarm Count',
     pendDropAgain: 'Drop Swarm Again',
     orbN: 'Principal Quantum n',
-    orbL: 'Azimuthal Quantum l',
+    orbL: 'Azimuthal Quantum ℓ',
     orbM: 'Magnetic Quantum m',
     orbResample: 'Resample 32K Cloud',
     turingFeed: 'Feed Rate (F)',
@@ -485,6 +593,29 @@ export const UI_I18N: Record<Language, UIStrings> = {
     customParamB: 'Parameter b',
     customHint: 'Vars: t, a, b, pi · Fns: sin, cos, exp, pow, abs',
     customPresetLabels: ['Trefoil Knot', 'Torus Knot', 'Rose Helix', '3D Butterfly'],
+    bulbPower: 'Fractal Power (n)',
+    bulbZoom: 'Camera Zoom',
+    bulbAutoMorph: 'Smoothly morph power n',
+    bulbPresetLabels: ['n=8 Cathedral', 'n=5 Coral', 'n=11 Lotus', 'n=3 Spire'],
+    poincareP: 'Polygon Sides (p)',
+    poincareQ: 'Vertex Degree (q)',
+    poincareAutoDrift: 'Gentle hyperbolic drift',
+    poincareCenterBtn: 'Recenter Origin',
+    polytopeSpeedXW: '4D XW Rotation Speed',
+    polytopeSpeedYZ: '4D YZ Clifford Speed',
+    polytopeTypes: {
+      tesseract: 'Tesseract (8-Cell)',
+      '16cell': '16-Cell Orthoplex',
+      '24cell': '24-Cell Jewel',
+    },
+    domainPoleRe: 'Mobile Pole Re(p)',
+    domainPoleIm: 'Mobile Pole Im(p)',
+    domainPresets: {
+      zerosPoles: 'Zeros & Poles',
+      essential: 'Essential e^(1/z)',
+      sineLattice: 'Complex Sine',
+      vortex: '5-Fold Vortex',
+    },
     formulaCardAria: 'Active formula and geometric intuition',
     collapse: 'Hide',
     expand: 'Show',
@@ -498,6 +629,9 @@ export const UI_I18N: Record<Language, UIStrings> = {
     dragRotateZoom: '드래그 회전 · 스크롤 줌',
     dragPanZoom: '드래그 팬 · 스크롤 줌',
     dragPaintHint: '화면을 드래그해 화학 씨앗 그리기',
+    dragDrawHint: '화면에 원하는 도형을 자유롭게 그리세요!',
+    dragHyperbolicHint: '드래그해 쌍곡 평면을 자유롭게 유영',
+    dragPoleHint: '화면을 드래그해 복소 극점 이동',
     play: '재생',
     pause: '일시정지',
     playPauseTitle: '일시정지 / 재생 (Space)',
@@ -511,6 +645,8 @@ export const UI_I18N: Record<Language, UIStrings> = {
     masterVolume: '마스터 볼륨',
     simSpeed: '시뮬레이션 속도',
     snapshotTitle: '고화질 PNG 배경화면 저장 (UI 제외)',
+    posterBtn: '포스터',
+    posterTitle: '수식·제목이 담긴 미술관 아트 포스터 저장 (PNG)',
     recordStart: '녹화',
     recordStop: '중지',
     shareTitle: '현재 수식·계수 상태 공유 링크 복사',
@@ -519,6 +655,13 @@ export const UI_I18N: Record<Language, UIStrings> = {
     tourStop: '투어 중지',
     cinemaHide: '전시모드 (H)',
     cinemaExit: '전시모드 종료 (H)',
+    compareLabel: 'A | B',
+    compareTitle: '좌우 분할 A | B 비교 커튼 전환 (단축키: X)',
+    aweMomentBtn: '경이의 순간 재생',
+    aweStopBtn: '스토리 중지',
+    bulletTimeLabel: '슬로우 모션 (Shift)',
+    longExposureLabel: '장노출 빛의 잔상',
+    cameraAngles: { orbit: '궤도', top: '탑 만다라', macro: '매크로' },
     themeLabel: '컬러 테마',
     themeNames: { cyber: '사이버', solar: '솔라골드', aurora: '오로라', arctic: '아틱' },
     bloomLabel: 'HDR 블룸 글로우',
@@ -544,11 +687,15 @@ export const UI_I18N: Record<Language, UIStrings> = {
     fourierCirclesUnit: (n) => `${n}개 원`,
     fourierDepth3D: '3D 시간 나선 깊이',
     fourierClear: '궤적 지우고 다시 그리기',
+    fourierDrawBtn: '직접 그림 그리기 ✎',
+    fourierDrawActive: '그리기 모드 ON (캔버스 드래그)',
+    fourierDrawBanner: '화면에 원하는 모양을 한 번에 그려 보세요 — 손을 떼면 빛나는 푸리에 주전원으로 변환됩니다!',
     fourierPresets: {
       heart: '하트 ♥',
       star: '별 ★',
       infinity: '무한대 ∞',
       square: '사각파 □',
+      drawn: '내 그림 ✎',
     },
     phylloAngle: '발산각 (θ)',
     phylloCount: '씨앗 개수 (N)',
@@ -560,6 +707,7 @@ export const UI_I18N: Record<Language, UIStrings> = {
     fractalAutoMorph: '실시간 복소 궤도 변형',
     fractalBaseZoom: '기본 줌 배율',
     fractalIterations: '반복 정밀도 (Iterations)',
+    fractalMapHint: '만델브로 경계를 드래그해 줄리아 집합 실시간 변형',
     juliaPresetNames: ['용의 나선', '두아디 토끼', '산호 은하', '황금 덴드라이트'],
     hopfDensity: '파이버 밀도 (빌라소 원)',
     hopfFibersUnit: (n) => `${n}개`,
@@ -592,7 +740,7 @@ export const UI_I18N: Record<Language, UIStrings> = {
     pendSwarm: '진자 군집 수',
     pendDropAgain: '군집 다시 낙하시키기',
     orbN: '주양자수 (n)',
-    orbL: '방위양자수 (l)',
+    orbL: '방위양자수 (ℓ)',
     orbM: '자기양자수 (m)',
     orbResample: '32K 구름 재샘플링',
     turingFeed: '공급률 (F)',
@@ -615,9 +763,33 @@ export const UI_I18N: Record<Language, UIStrings> = {
     customParamB: '매개변수 b',
     customHint: '변수: t, a, b, pi · 함수: sin, cos, exp, pow, abs',
     customPresetLabels: ['트레포일 매듭', '토러스 매듭', '장미 나선', '3D 나비곡선'],
+    bulbPower: '프랙탈 차수 (n)',
+    bulbZoom: '카메라 줌',
+    bulbAutoMorph: '차수 n 부드럽게 변형',
+    bulbPresetLabels: ['n=8 대성당', 'n=5 산호', 'n=11 연꽃', 'n=3 첨탑'],
+    poincareP: '다각형 변 수 (p)',
+    poincareQ: '꼭짓점 차수 (q)',
+    poincareAutoDrift: '부드러운 쌍곡 유영',
+    poincareCenterBtn: '원점으로 복귀',
+    polytopeSpeedXW: '4D XW 회전 속도',
+    polytopeSpeedYZ: '4D YZ 클리포드 속도',
+    polytopeTypes: {
+      tesseract: '테서랙트 (8포체)',
+      '16cell': '정십육포체',
+      '24cell': '정이십사포체',
+    },
+    domainPoleRe: '극점 실수부 Re(p)',
+    domainPoleIm: '극점 허수부 Im(p)',
+    domainPresets: {
+      zerosPoles: '영점과 극점',
+      essential: '본질적 특이점 e^(1/z)',
+      sineLattice: '복소 사인 격자',
+      vortex: '5중 등각 소용돌이',
+    },
     formulaCardAria: '현재 수식 및 기하학적 의미',
     collapse: '접기',
     expand: '펼치기',
     langToggleTitle: '언어 전환 (EN / 한국어) — 단축키: L',
   },
 };
+

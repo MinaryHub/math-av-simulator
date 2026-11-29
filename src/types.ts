@@ -15,14 +15,21 @@ export type FormulaMode =
   | 'turing'
   | 'threebody'
   | 'blackhole'
-  | 'custom';
+  | 'custom'
+  | 'mandelbulb'
+  | 'poincare'
+  | 'tesseract'
+  | 'domain';
 
 export type MusicalScale = 'lydian' | 'pentatonic';
 export type SynthTimbre = 'piano' | 'harp' | 'pad';
 export type ColorTheme = 'cyber' | 'solar' | 'aurora' | 'arctic';
-export type FourierPreset = 'heart' | 'star' | 'infinity' | 'square';
+export type FourierPreset = 'heart' | 'star' | 'infinity' | 'square' | 'drawn';
 export type FractalType = 'julia' | 'mandelbrot';
 export type ThreeBodyPreset = 'figure8' | 'butterfly' | 'lagrange' | 'chaos';
+export type PolytopeType = 'tesseract' | '16cell' | '24cell';
+export type DomainPreset = 'zerosPoles' | 'essential' | 'sineLattice' | 'vortex';
+export type CameraAnglePreset = 'orbit' | 'top' | 'macro';
 
 export interface ZeroEvent {
   idx: number;
@@ -41,6 +48,10 @@ export interface SimulatorParams {
   paused: boolean;
   theme: ColorTheme;
   bloomStrength: number;
+  longExposure: number;
+  bulletTime: boolean;
+  splitCompare: boolean;
+  splitRatio: number;
   // 1. Riemann Zeta
   zetaT: number;
   zetaDepth3D: number;
@@ -58,6 +69,7 @@ export interface SimulatorParams {
   fourierTerms: number;
   fourierPreset: FourierPreset;
   fourierDepth3D: number;
+  fourierDrawMode: boolean;
   // 5. Golden Angle Phyllotaxis
   phylloCount: number;
   phylloAngleDeg: number;
@@ -126,6 +138,25 @@ export interface SimulatorParams {
   customA: number;
   customB: number;
   customAutoOrbit: boolean;
+  // 18. 3D Mandelbulb Raymarching Fractal
+  mandelbulbPower: number;
+  mandelbulbZoom: number;
+  mandelbulbAutoMorph: boolean;
+  mandelbulbAutoOrbit: boolean;
+  // 19. Hyperbolic Poincaré Disk (Escher Tessellation)
+  poincareP: number;
+  poincareQ: number;
+  poincareAutoDrift: boolean;
+  // 20. 4D Regular Polytopes (Tesseract / 16-Cell / 24-Cell)
+  polytopeType: PolytopeType;
+  polytopeSpeedXW: number;
+  polytopeSpeedYZ: number;
+  polytopeAutoOrbit: boolean;
+  // 21. Complex Domain Coloring & Conformal Mapping
+  domainPreset: DomainPreset;
+  domainPoleX: number;
+  domainPoleY: number;
+  domainAutoOrbit: boolean;
 }
 
 export interface TelemetrySnapshot {

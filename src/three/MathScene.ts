@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { AfterimagePass } from 'three/examples/jsm/postprocessing/AfterimagePass.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
@@ -15,24 +16,40 @@ import {
   hopfFiberPoint,
   kleinBottlePoint,
   KNOWN_RIEMANN_ZEROS,
+  setCustomDrawnFourierCoeffs,
   stepDoublePendulumRK4,
   SUPERFORMULA_PRESETS,
   superformulaRadius,
   type PendulumState,
 } from '../math/formulas';
 import {
+  computeCustomFourierCoeffs,
+  getPolytopeData,
+  rotateAndProject4D,
+} from '../math/polytopesAndBeauty';
+import {
   createThreeBodyPreset,
   sampleHydrogenOrbitalCloud,
   stepThreeBodyVerlet,
   type BodyState,
 } from '../math/quantumAndPhysics';
-import type { ColorTheme, FormulaMode, SimulatorParams, TelemetrySnapshot, ZeroEvent } from '../types';
+import type {
+  CameraAnglePreset,
+  ColorTheme,
+  FormulaMode,
+  SimulatorParams,
+  TelemetrySnapshot,
+  ZeroEvent,
+} from '../types';
 import {
   BLACKHOLE_FRAG,
+  DOMAIN_COLORING_FRAG,
   FRACTAL_FRAG,
   FULLSCREEN_VERT,
+  MANDELBULB_FRAG,
   PARTICLE_FRAG,
   PARTICLE_VERT,
+  POINCARE_FRAG,
   THEME_BG_HEX,
   THEME_INDEX,
   TURING_RENDER_FRAG,
@@ -153,12 +170,14 @@ export class MathScene {
   private controls: OrbitControls;
   private audio: GenerativeAudioEngine;
 
-  // Post-processing HDR Bloom pipeline
+  // Post-processing Long-Exposure + HDR Bloom pipeline
   private composer!: EffectComposer;
   private renderPass!: RenderPass;
+  private afterimagePass!: AfterimagePass;
   private bloomPass!: UnrealBloomPass;
+  private clearAfterimageNextFrame = false;
 
-  // Dedicated fullscreen orthographic passes (Fractals, Black Hole, Turing FBO)
+  // Dedicated fullscreen orthographic passes (Fractals, Black Hole, Turing FBO, Mandelbulb, Poincaré, Domain)
   private orthoCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private fractalScene = new THREE.Scene();
   private fractalMat!: THREE.ShaderMaterial;
@@ -170,6 +189,12 @@ export class MathScene {
   private turingRenderMat!: THREE.ShaderMaterial;
   private turingRT_A!: THREE.WebGLRenderTarget;
   private turingRT_B!: THREE.WebGLRenderTarget;
+  private mandelbulbScene = new THREE.Scene();
+  private mandelbulbMat!: THREE.ShaderMaterial;
+  private poincareScene = new THREE.Scene();
+  private poincareMat!: THREE.ShaderMaterial;
+  private domainScene = new THREE.Scene();
+  private domainMat!: THREE.ShaderMaterial;
 
   // WebM Video Recorder state
   private mediaRecorder: MediaRecorder | null = null;
@@ -180,6 +205,8 @@ export class MathScene {
   private lang: Language = 'en';
   private params: SimulatorParams;
   private onTelemetry: (snap: TelemetrySnapshot) => void;
+  private onDrawnCurveReady: (() => void) | null = null;
+  private onDomainPoleDrag: ((re: number, im: number) => void) | null = null;
   private waveCanvas: HTMLCanvasElement | null = null;
 
   private rafId = 0;
@@ -208,7 +235,9 @@ export class MathScene {
   private pendulumGroup = new THREE.Group();
   private orbitalGroup = new THREE.Group();
   private threeBodyGroup = new THREE.Group();
+  private tbChaosGroup = new THREE.Group();
   private customGroup = new THREE.Group();
+  private tesseractGroup = new THREE.Group();
   private rippleGroup = new THREE.Group();
 
   // 1. Zeta buffers
@@ -346,6 +375,42 @@ export class MathScene {
   private customError: string | null = null;
   private customCometT = 0;
 
+  // Draw-to-Fourier interactive stroke state
+  private fourierDrawing = false;
+  private fourierRawStroke: Array<[number, number]> = [];
+
+  // Split-Screen Three-Body Chaos Twin (m3 = 1.03)
+  private tbChaosBodies: BodyState[] = [];
+  private tbChaosTrails: Array<Array<[number, number, number]>> = [[], [], []];
+  private tbChaosTrailGeos: THREE.BufferGeometry[] = [];
+  private tbChaosStarGeo!: THREE.BufferGeometry;
+
+  // 18. 3D Mandelbulb interactive state
+  private bulbYaw = 0.55;
+  private bulbPitch = 0.28;
+  private bulbDragActive = false;
+  private bulbLastPtrX = 0;
+  private bulbLastPtrY = 0;
+  private bulbWheelMult = 1.0;
+
+  // 19. Hyperbolic Poincaré Disk interactive Möbius pan state
+  private poincarePanX = 0.0;
+  private poincarePanY = 0.0;
+  private poincareDragActive = false;
+  private poincareLastPtrX = 0;
+  private poincareLastPtrY = 0;
+
+  // 20. 4D Regular Polytopes (Tesseract / 16-Cell / 24-Cell) buffers
+  private polyEdgeGeo!: THREE.BufferGeometry;
+  private polyGlowGeo!: THREE.BufferGeometry;
+  private polyVertGeo!: THREE.BufferGeometry;
+  private polyAngleXW = 0.45;
+  private polyAngleYZ = 0.25;
+  private polyAngleZW = 0.0;
+
+  // 21. Complex Domain Coloring drag state
+  private domainDragActive = false;
+
   // Pooled 3D ripples
   private ripples: RippleWave[] = [];
   private rippleMeshes: Array<{ line: THREE.LineLoop; points: THREE.Points }> = [];
@@ -397,7 +462,7 @@ export class MathScene {
       this.isUserDragging = false;
     });
 
-    // Build all 17 mathematical worlds
+    // Build all 21 mathematical worlds
     this.buildStarfield();
     this.buildZetaScene();
     this.buildEulerScene();
@@ -416,8 +481,13 @@ export class MathScene {
     this.buildThreeBodyScene();
     this.buildBlackHoleScene();
     this.buildCustomScene();
+    this.buildMandelbulbScene();
+    this.buildPoincareScene();
+    this.buildTesseractScene();
+    this.buildDomainScene();
     this.buildRipplePool();
 
+    this.tbChaosGroup.visible = false;
     this.scene.add(
       this.zetaGroup,
       this.eulerGroup,
@@ -432,16 +502,21 @@ export class MathScene {
       this.pendulumGroup,
       this.orbitalGroup,
       this.threeBodyGroup,
+      this.tbChaosGroup,
       this.customGroup,
+      this.tesseractGroup,
       this.rippleGroup
     );
 
-    // HDR Bloom Postprocessing Pipeline (CopyShader final pass preserves exact sRGB #0B0F19 without double-gamma)
+    // Postprocessing Pipeline: Render -> Long-Exposure Afterimage -> HDR UnrealBloom -> Exact sRGB Copy
     this.composer = new EffectComposer(this.renderer);
     this.renderPass = new RenderPass(this.scene, this.camera);
+    this.afterimagePass = new AfterimagePass(0.0);
+    this.afterimagePass.enabled = initialParams.longExposure > 0.02;
     this.bloomPass = new UnrealBloomPass(new THREE.Vector2(1, 1), initialParams.bloomStrength, 0.55, 0.25);
     const copyPass = new ShaderPass(CopyShader);
     this.composer.addPass(this.renderPass);
+    this.composer.addPass(this.afterimagePass);
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(copyPass);
 
@@ -484,6 +559,60 @@ export class MathScene {
     return this.customError;
   }
 
+  public setInteractionCallbacks(
+    onDrawnCurveReady: () => void,
+    onDomainPoleDrag: (re: number, im: number) => void
+  ): void {
+    this.onDrawnCurveReady = onDrawnCurveReady;
+    this.onDomainPoleDrag = onDomainPoleDrag;
+  }
+
+  public recenterPoincare(): void {
+    this.poincarePanX = 0;
+    this.poincarePanY = 0;
+  }
+
+  public setCameraPreset(preset: CameraAnglePreset): void {
+    if (preset === 'orbit') {
+      this.resetCamera();
+      return;
+    }
+    if (this.mode === 'blackhole') {
+      if (preset === 'top') {
+        this.bhPitch = 0.95;
+      } else {
+        this.bhPitch = 0.06;
+        this.bhYaw = 0.08;
+      }
+      return;
+    }
+    if (this.mode === 'mandelbulb') {
+      if (preset === 'top') {
+        this.bulbPitch = 1.25;
+        this.bulbWheelMult = 1.0;
+      } else {
+        this.bulbPitch = 0.18;
+        this.bulbWheelMult = 1.72;
+      }
+      return;
+    }
+    if (preset === 'top') {
+      this.controls.target.set(0, 0, 0);
+      this.camera.position.set(0, 9.8, 0.01);
+      this.controls.update();
+    } else if (preset === 'macro') {
+      this.resetCamera();
+      const offset = this.camera.position.clone().sub(this.controls.target).multiplyScalar(0.52);
+      this.camera.position.copy(this.controls.target).add(offset);
+      this.controls.update();
+    }
+  }
+
+  public getGlCanvas(): HTMLCanvasElement {
+    this.renderActiveFrame();
+    return this.renderer.domElement;
+  }
+
   public applyTheme(theme: ColorTheme): void {
     const idx = THEME_INDEX[theme] ?? 0;
     this.renderer.setClearColor(THEME_BG_HEX[theme] ?? 0x0b0f19, 1);
@@ -493,6 +622,9 @@ export class MathScene {
     if (this.fractalMat) this.fractalMat.uniforms.uTheme.value = idx;
     if (this.blackHoleMat) this.blackHoleMat.uniforms.uTheme.value = idx;
     if (this.turingRenderMat) this.turingRenderMat.uniforms.uTheme.value = idx;
+    if (this.mandelbulbMat) this.mandelbulbMat.uniforms.uTheme.value = idx;
+    if (this.poincareMat) this.poincareMat.uniforms.uTheme.value = idx;
+    if (this.domainMat) this.domainMat.uniforms.uTheme.value = idx;
   }
 
   /** Renders a crisp HUD-free PNG artwork snapshot and triggers immediate download */
@@ -603,10 +735,24 @@ export class MathScene {
     if (next.customX !== undefined || next.customY !== undefined || next.customZ !== undefined) {
       this.recompileCustom();
     }
+    if (next.fourierDrawMode !== undefined && this.mode === 'fourier') {
+      this.controls.enabled = !next.fourierDrawMode;
+      if (next.fourierDrawMode) {
+        this.fourierRawStroke = [];
+        this.resetCamera();
+      }
+    }
+    if (next.longExposure !== undefined) {
+      this.afterimagePass.enabled = next.longExposure > 0.02;
+      if (next.longExposure <= 0.02) {
+        this.clearAfterimageNextFrame = true;
+      }
+    }
   }
 
   public setMode(mode: FormulaMode): void {
     this.mode = mode;
+    this.clearAfterimageNextFrame = true;
     this.zetaGroup.visible = mode === 'zeta';
     this.eulerGroup.visible = mode === 'euler';
     this.lorenzGroup.visible = mode === 'lorenz';
@@ -620,10 +766,19 @@ export class MathScene {
     this.pendulumGroup.visible = mode === 'pendulum';
     this.orbitalGroup.visible = mode === 'orbital';
     this.threeBodyGroup.visible = mode === 'threebody';
+    this.tbChaosGroup.visible = false;
     this.customGroup.visible = mode === 'custom';
+    this.tesseractGroup.visible = mode === 'tesseract';
 
-    // Disable 3D OrbitControls on fullscreen 2D/raymarching/paint shader modes
-    this.controls.enabled = mode !== 'fractal' && mode !== 'turing' && mode !== 'blackhole';
+    // Disable 3D OrbitControls on fullscreen 2D/raymarching/paint/draw modes
+    const isFullscreenShader =
+      mode === 'fractal' ||
+      mode === 'turing' ||
+      mode === 'blackhole' ||
+      mode === 'mandelbulb' ||
+      mode === 'poincare' ||
+      mode === 'domain';
+    this.controls.enabled = !isFullscreenShader && !(mode === 'fourier' && this.params.fourierDrawMode);
     this.ripples = [];
 
     if (mode === 'euler') {
@@ -656,7 +811,18 @@ export class MathScene {
       this.bhPitch = 0.16;
       return;
     }
-    if (this.mode === 'turing') return;
+    if (this.mode === 'mandelbulb') {
+      this.bulbYaw = 0.55;
+      this.bulbPitch = 0.28;
+      this.bulbWheelMult = 1.0;
+      return;
+    }
+    if (this.mode === 'poincare') {
+      this.poincarePanX = 0;
+      this.poincarePanY = 0;
+      return;
+    }
+    if (this.mode === 'turing' || this.mode === 'domain') return;
 
     if (this.mode === 'zeta') {
       const has3D = this.params.zetaDepth3D > 0.04;
@@ -670,7 +836,7 @@ export class MathScene {
       this.controls.target.set(0, 0, 0);
       this.camera.position.set(2.1, 2.0, 11.4);
     } else if (this.mode === 'fourier') {
-      const has3D = this.params.fourierDepth3D > 0.05;
+      const has3D = this.params.fourierDepth3D > 0.05 && !this.params.fourierDrawMode;
       this.controls.target.set(0.2, 0, 0);
       this.camera.position.set(has3D ? 4.4 : 0.2, has3D ? 2.2 : 0, has3D ? 7.4 : 7.6);
     } else if (this.mode === 'phyllotaxis') {
@@ -703,6 +869,9 @@ export class MathScene {
     } else if (this.mode === 'custom') {
       this.controls.target.set(0, 0, 0);
       this.camera.position.set(4.6, 3.1, 6.8);
+    } else if (this.mode === 'tesseract') {
+      this.controls.target.set(0, 0, 0);
+      this.camera.position.set(3.8, 2.5, 6.2);
     }
     this.controls.update();
   }
@@ -785,29 +954,43 @@ export class MathScene {
     this.tbTrails = [[], [], []];
     this.tbFlybys = 0;
 
-    // Pre-warm 280 symplectic Verlet trail samples so the iconic orbital choreography ribbon is visible immediately
-    const S = 1.85;
-    for (let step = 0; step < 280; step++) {
-      for (let s = 0; s < 5; s++) {
-        stepThreeBodyVerlet(this.tbBodies, 0.0024);
+    // Shadow Chaos Twin for Split-Screen A|B Comparison (nudged by +0.03 mass!)
+    this.tbChaosBodies = createThreeBodyPreset(this.params.tbPreset, this.params.tbMass3 + 0.03);
+    this.tbChaosTrails = [[], [], []];
+
+    const prewarmSystem = (bodies: BodyState[], trails: Array<Array<[number, number, number]>>, steps: number) => {
+      const S = 1.85;
+      for (let step = 0; step < steps; step++) {
+        for (let s = 0; s < 5; s++) {
+          stepThreeBodyVerlet(bodies, 0.0024);
+        }
+        let comX = 0;
+        let comY = 0;
+        let comZ = 0;
+        let mSum = 0;
+        for (let i = 0; i < 3; i++) {
+          const b = bodies[i];
+          comX += b.x * b.m;
+          comY += b.y * b.m;
+          comZ += b.z * b.m;
+          mSum += b.m;
+        }
+        comX /= mSum;
+        comY /= mSum;
+        comZ /= mSum;
+        for (let i = 0; i < 3; i++) {
+          const b = bodies[i];
+          trails[i].push([(b.x - comX) * S, (b.y - comY) * S, (b.z - comZ) * S]);
+        }
       }
-      let comX = 0;
-      let comY = 0;
-      let comZ = 0;
-      let mSum = 0;
-      for (let i = 0; i < 3; i++) {
-        const b = this.tbBodies[i];
-        comX += b.x * b.m;
-        comY += b.y * b.m;
-        comZ += b.z * b.m;
-        mSum += b.m;
-      }
-      comX /= mSum;
-      comY /= mSum;
-      comZ /= mSum;
-      for (let i = 0; i < 3; i++) {
-        const b = this.tbBodies[i];
-        this.tbTrails[i].push([(b.x - comX) * S, (b.y - comY) * S, (b.z - comZ) * S]);
+    };
+
+    prewarmSystem(this.tbBodies, this.tbTrails, 280);
+    // Give the chaos twin extra evolution time so orbital divergence is immediately dramatic!
+    prewarmSystem(this.tbChaosBodies, this.tbChaosTrails, 620);
+    for (let i = 0; i < 3; i++) {
+      if (this.tbChaosTrails[i].length > TB_TRAIL_LEN) {
+        this.tbChaosTrails[i] = this.tbChaosTrails[i].slice(-TB_TRAIL_LEN);
       }
     }
   }
@@ -1476,7 +1659,9 @@ export class MathScene {
 
   private buildThreeBodyScene(): void {
     this.threeBodyGroup.add(createAxisLines(3.6, true));
+    this.tbChaosGroup.add(createAxisLines(3.6, true));
     const starColors = [0x00f2fe, 0xff2a85, 0xfacc15];
+    const chaosColors = [0xfb923c, 0xf43f5e, 0xfde047];
     for (let i = 0; i < 3; i++) {
       const geo = new THREE.BufferGeometry();
       const pAttr = new THREE.BufferAttribute(new Float32Array(TB_TRAIL_LEN * 3), 3);
@@ -1496,12 +1681,37 @@ export class MathScene {
           })
         )
       );
+
+      const cGeo = new THREE.BufferGeometry();
+      const cpAttr = new THREE.BufferAttribute(new Float32Array(TB_TRAIL_LEN * 3), 3);
+      cpAttr.setUsage(THREE.DynamicDrawUsage);
+      cGeo.setAttribute('position', cpAttr);
+      cGeo.setDrawRange(0, 0);
+      this.tbChaosTrailGeos.push(cGeo);
+      this.tbChaosGroup.add(
+        new THREE.Line(
+          cGeo,
+          new THREE.LineBasicMaterial({
+            color: chaosColors[i],
+            transparent: true,
+            opacity: 0.88,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          })
+        )
+      );
     }
 
     this.tbStarGeo = new THREE.BufferGeometry();
     this.tbStarGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
     this.tbStarGeo.setAttribute('aHeat', new THREE.BufferAttribute(new Float32Array([0.55, 0.86, 0.98]), 1));
     this.threeBodyGroup.add(new THREE.Points(this.tbStarGeo, createParticleMaterial(210.0, 0.98, 0)));
+
+    this.tbChaosStarGeo = new THREE.BufferGeometry();
+    this.tbChaosStarGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
+    this.tbChaosStarGeo.setAttribute('aHeat', new THREE.BufferAttribute(new Float32Array([0.75, 0.9, 0.98]), 1));
+    this.tbChaosGroup.add(new THREE.Points(this.tbChaosStarGeo, createParticleMaterial(210.0, 0.98, 0)));
+
     this.resetThreeBody();
   }
 
@@ -1561,6 +1771,108 @@ export class MathScene {
     this.customCometGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
     this.customCometGeo.setAttribute('aHeat', new THREE.BufferAttribute(new Float32Array([0.98, 0.78, 0.55]), 1));
     this.customGroup.add(new THREE.Points(this.customCometGeo, createParticleMaterial(165.0, 0.96, 0)));
+  }
+
+  private buildMandelbulbScene(): void {
+    this.mandelbulbMat = new THREE.ShaderMaterial({
+      vertexShader: FULLSCREEN_VERT,
+      fragmentShader: MANDELBULB_FRAG,
+      uniforms: {
+        uResolution: { value: new THREE.Vector2(1, 1) },
+        uTime: { value: 0 },
+        uYaw: { value: this.bulbYaw },
+        uPitch: { value: this.bulbPitch },
+        uPower: { value: this.params.mandelbulbPower },
+        uZoom: { value: this.params.mandelbulbZoom },
+        uPulse: { value: 0 },
+        uTheme: { value: 0 },
+      },
+      depthTest: false,
+      depthWrite: false,
+    });
+    this.mandelbulbScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.mandelbulbMat));
+  }
+
+  private buildPoincareScene(): void {
+    this.poincareMat = new THREE.ShaderMaterial({
+      vertexShader: FULLSCREEN_VERT,
+      fragmentShader: POINCARE_FRAG,
+      uniforms: {
+        uResolution: { value: new THREE.Vector2(1, 1) },
+        uTime: { value: 0 },
+        uP: { value: this.params.poincareP },
+        uQ: { value: this.params.poincareQ },
+        uPan: { value: new THREE.Vector2(0, 0) },
+        uPulse: { value: 0 },
+        uTheme: { value: 0 },
+      },
+      depthTest: false,
+      depthWrite: false,
+    });
+    this.poincareScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.poincareMat));
+  }
+
+  private buildTesseractScene(): void {
+    this.tesseractGroup.add(createAxisLines(3.6, true));
+    // Allocate max capacity for 24-Cell (96 edges * 2 endpoints = 192 vertices, 18 glowing samples per edge = 1728 points)
+    const MAX_POLY_EDGES = 96;
+    const SAMPLES_PER_EDGE = 18;
+
+    this.polyEdgeGeo = new THREE.BufferGeometry();
+    const ePos = new THREE.BufferAttribute(new Float32Array(MAX_POLY_EDGES * 2 * 3), 3);
+    ePos.setUsage(THREE.DynamicDrawUsage);
+    const eCol = new THREE.BufferAttribute(new Float32Array(MAX_POLY_EDGES * 2 * 3), 3);
+    eCol.setUsage(THREE.DynamicDrawUsage);
+    this.polyEdgeGeo.setAttribute('position', ePos);
+    this.polyEdgeGeo.setAttribute('color', eCol);
+    this.tesseractGroup.add(
+      new THREE.LineSegments(
+        this.polyEdgeGeo,
+        new THREE.LineBasicMaterial({
+          vertexColors: true,
+          transparent: true,
+          opacity: 0.92,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      )
+    );
+
+    this.polyGlowGeo = new THREE.BufferGeometry();
+    const gPos = new THREE.BufferAttribute(new Float32Array(MAX_POLY_EDGES * SAMPLES_PER_EDGE * 3), 3);
+    gPos.setUsage(THREE.DynamicDrawUsage);
+    const gHeat = new THREE.BufferAttribute(new Float32Array(MAX_POLY_EDGES * SAMPLES_PER_EDGE), 1);
+    gHeat.setUsage(THREE.DynamicDrawUsage);
+    this.polyGlowGeo.setAttribute('position', gPos);
+    this.polyGlowGeo.setAttribute('aHeat', gHeat);
+    this.tesseractGroup.add(new THREE.Points(this.polyGlowGeo, createParticleMaterial(42.0, 0.28, 0)));
+
+    this.polyVertGeo = new THREE.BufferGeometry();
+    const vPos = new THREE.BufferAttribute(new Float32Array(24 * 3), 3);
+    vPos.setUsage(THREE.DynamicDrawUsage);
+    const vHeat = new THREE.BufferAttribute(new Float32Array(24), 1);
+    vHeat.setUsage(THREE.DynamicDrawUsage);
+    this.polyVertGeo.setAttribute('position', vPos);
+    this.polyVertGeo.setAttribute('aHeat', vHeat);
+    this.tesseractGroup.add(new THREE.Points(this.polyVertGeo, createParticleMaterial(155.0, 0.95, 0)));
+  }
+
+  private buildDomainScene(): void {
+    this.domainMat = new THREE.ShaderMaterial({
+      vertexShader: FULLSCREEN_VERT,
+      fragmentShader: DOMAIN_COLORING_FRAG,
+      uniforms: {
+        uResolution: { value: new THREE.Vector2(1, 1) },
+        uTime: { value: 0 },
+        uPreset: { value: 0 },
+        uPole: { value: new THREE.Vector2(this.params.domainPoleX, this.params.domainPoleY) },
+        uPulse: { value: 0 },
+        uTheme: { value: 0 },
+      },
+      depthTest: false,
+      depthWrite: false,
+    });
+    this.domainScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.domainMat));
   }
 
   private buildRipplePool(): void {
@@ -3037,26 +3349,63 @@ export class MathScene {
       }
     }
 
-    const starPos = this.tbStarGeo.attributes.position.array as Float32Array;
-    for (let i = 0; i < 3; i++) {
-      const tr = this.tbTrails[i];
-      const arr = this.tbTrailGeos[i].attributes.position.array as Float32Array;
-      for (let k = 0; k < tr.length; k++) {
-        arr[k * 3] = tr[k][0];
-        arr[k * 3 + 1] = tr[k][1];
-        arr[k * 3 + 2] = tr[k][2];
+    if (!paused && this.params.splitCompare && this.tbChaosBodies.length === 3) {
+      const substeps = 10;
+      const h = (Math.min(0.032, dt) * 1.15 * speed) / substeps;
+      for (let s = 0; s < substeps; s++) {
+        stepThreeBodyVerlet(this.tbChaosBodies, h);
       }
-      this.tbTrailGeos[i].setDrawRange(0, tr.length);
-      this.tbTrailGeos[i].attributes.position.needsUpdate = true;
-
-      if (tr.length > 0) {
-        const last = tr[tr.length - 1];
-        starPos[i * 3] = last[0];
-        starPos[i * 3 + 1] = last[1];
-        starPos[i * 3 + 2] = last[2];
+      let cX = 0;
+      let cY = 0;
+      let cZ = 0;
+      let mS = 0;
+      for (let i = 0; i < 3; i++) {
+        const b = this.tbChaosBodies[i];
+        cX += b.x * b.m;
+        cY += b.y * b.m;
+        cZ += b.z * b.m;
+        mS += b.m;
+      }
+      cX /= mS;
+      cY /= mS;
+      cZ /= mS;
+      for (let i = 0; i < 3; i++) {
+        const b = this.tbChaosBodies[i];
+        this.tbChaosTrails[i].push([(b.x - cX) * S, (b.y - cY) * S, (b.z - cZ) * S]);
+        if (this.tbChaosTrails[i].length > TB_TRAIL_LEN) this.tbChaosTrails[i].shift();
       }
     }
-    this.tbStarGeo.attributes.position.needsUpdate = true;
+
+    const uploadSystem = (
+      trails: Array<Array<[number, number, number]>>,
+      trailGeos: THREE.BufferGeometry[],
+      starGeo: THREE.BufferGeometry
+    ) => {
+      const starPos = starGeo.attributes.position.array as Float32Array;
+      for (let i = 0; i < 3; i++) {
+        const tr = trails[i];
+        const arr = trailGeos[i].attributes.position.array as Float32Array;
+        for (let k = 0; k < tr.length; k++) {
+          arr[k * 3] = tr[k][0];
+          arr[k * 3 + 1] = tr[k][1];
+          arr[k * 3 + 2] = tr[k][2];
+        }
+        trailGeos[i].setDrawRange(0, tr.length);
+        trailGeos[i].attributes.position.needsUpdate = true;
+        if (tr.length > 0) {
+          const last = tr[tr.length - 1];
+          starPos[i * 3] = last[0];
+          starPos[i * 3 + 1] = last[1];
+          starPos[i * 3 + 2] = last[2];
+        }
+      }
+      starGeo.attributes.position.needsUpdate = true;
+    };
+
+    uploadSystem(this.tbTrails, this.tbTrailGeos, this.tbStarGeo);
+    if (this.params.splitCompare) {
+      uploadSystem(this.tbChaosTrails, this.tbChaosTrailGeos, this.tbChaosStarGeo);
+    }
 
     const ko = this.lang === 'ko';
     return {
@@ -3159,6 +3508,214 @@ export class MathScene {
     };
   }
 
+  // --- 18. 3D MANDELBULB FRACTAL (GLSL SDF RAYMARCHING) ---
+  private stepMandelbulb(dt: number): { status: string; formula: string } {
+    const { paused, speed, mandelbulbPower, mandelbulbZoom, mandelbulbAutoMorph, mandelbulbAutoOrbit } =
+      this.params;
+    if (!paused && mandelbulbAutoOrbit && !this.bulbDragActive) {
+      this.bulbYaw += dt * 0.22 * speed;
+    }
+
+    const activePower = mandelbulbAutoMorph
+      ? 6.0 + 3.2 * Math.sin(this.elapsed * 0.42)
+      : mandelbulbPower;
+    const totalZoom = Math.max(0.45, Math.min(3.5, mandelbulbZoom * this.bulbWheelMult));
+
+    this.mandelbulbMat.uniforms.uResolution.value.set(this.width, this.height);
+    this.mandelbulbMat.uniforms.uTime.value = this.elapsed;
+    this.mandelbulbMat.uniforms.uYaw.value = this.bulbYaw;
+    this.mandelbulbMat.uniforms.uPitch.value = this.bulbPitch;
+    this.mandelbulbMat.uniforms.uPower.value = activePower;
+    this.mandelbulbMat.uniforms.uZoom.value = totalZoom;
+    this.mandelbulbMat.uniforms.uPulse.value = this.micPulse;
+
+    this.audio.modulate(0.28 + ((activePower - 2) / 10) * 0.55 + this.micPulse * 0.3, 0.42 + (totalZoom - 0.5) * 0.2);
+    const ko = this.lang === 'ko';
+    return {
+      status: ko
+        ? `3D 만델벌브 SDF 레이마칭 · n = ${activePower.toFixed(2)} · Zoom ${totalZoom.toFixed(2)}×`
+        : `3D Mandelbulb SDF Raymarch · n = ${activePower.toFixed(2)} · Zoom ${totalZoom.toFixed(2)}×`,
+      formula: `z_{k+1} = z_k^(${activePower.toFixed(2)}) + c  |  Spherical 3D Triplex Algebra`,
+    };
+  }
+
+  // --- 19. HYPERBOLIC POINCARÉ DISK & ESCHER TESSELLATION ---
+  private stepPoincare(dt: number): { status: string; formula: string } {
+    const { paused, speed, poincareP, poincareQ, poincareAutoDrift } = this.params;
+    if (!paused && poincareAutoDrift && !this.poincareDragActive) {
+      // Gentle Lissajous hyperbolic swim within the Poincaré disk
+      const t = this.elapsed * 0.25 * speed;
+      this.poincarePanX = 0.26 * Math.sin(t);
+      this.poincarePanY = 0.22 * Math.sin(t * 0.72 + 1.1);
+    }
+
+    // Ensure strict hyperbolic condition 1/p + 1/q < 1/2
+    const p = Math.max(3, Math.round(poincareP));
+    let q = Math.max(3, Math.round(poincareQ));
+    while (1 / p + 1 / q >= 0.495) q++;
+
+    this.poincareMat.uniforms.uResolution.value.set(this.width, this.height);
+    if (!paused) this.poincareMat.uniforms.uTime.value += dt * speed;
+    this.poincareMat.uniforms.uP.value = p;
+    this.poincareMat.uniforms.uQ.value = q;
+    this.poincareMat.uniforms.uPan.value.set(this.poincarePanX, this.poincarePanY);
+    this.poincareMat.uniforms.uPulse.value = this.micPulse;
+
+    const deficit = Math.PI * (1 - 2 / p - 2 / q);
+    this.audio.modulate(0.26 + Math.hypot(this.poincarePanX, this.poincarePanY) * 0.7 + this.micPulse * 0.3, 0.48);
+
+    const ko = this.lang === 'ko';
+    return {
+      status: ko
+        ? `푸앵카레 쌍곡 타일링 {${p}, ${q}} · 뫼비우스 이동 (${this.poincarePanX.toFixed(2)}, ${this.poincarePanY.toFixed(2)})`
+        : `Hyperbolic Tessellation {${p}, ${q}} · Möbius Pan (${this.poincarePanX.toFixed(2)}, ${this.poincarePanY.toFixed(2)})`,
+      formula: `{p, q} = {${p}, ${q}}  |  1/${p} + 1/${q} = ${(1 / p + 1 / q).toFixed(3)} < 0.5  |  ΔArea = ${deficit.toFixed(3)}`,
+    };
+  }
+
+  // --- 20. 4D REGULAR POLYTOPES (TESSERACT / 16-CELL / 24-CELL) ---
+  private stepTesseract(dt: number): { status: string; formula: string } {
+    const { paused, speed, polytopeType, polytopeSpeedXW, polytopeSpeedYZ, polytopeAutoOrbit } = this.params;
+    if (!paused) {
+      this.polyAngleXW += dt * 0.65 * polytopeSpeedXW * speed;
+      this.polyAngleYZ += dt * 0.52 * polytopeSpeedYZ * speed;
+      this.polyAngleZW += dt * 0.22 * speed;
+      if (polytopeAutoOrbit && !this.isUserDragging) {
+        const offset = this.camera.position.clone().sub(this.controls.target);
+        offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), dt * 0.14 * speed);
+        this.camera.position.copy(this.controls.target).add(offset);
+      }
+    }
+
+    const poly = getPolytopeData(polytopeType);
+    const projected: Array<[number, number, number, number]> = poly.vertices.map((v) =>
+      rotateAndProject4D(v, this.polyAngleXW, this.polyAngleYZ, this.polyAngleZW, 3.1, 2.75)
+    );
+
+    const ePos = this.polyEdgeGeo.attributes.position.array as Float32Array;
+    const eCol = this.polyEdgeGeo.attributes.color.array as Float32Array;
+    const gPos = this.polyGlowGeo.attributes.position.array as Float32Array;
+    const gHeat = this.polyGlowGeo.attributes.aHeat.array as Float32Array;
+    const vPos = this.polyVertGeo.attributes.position.array as Float32Array;
+    const vHeat = this.polyVertGeo.attributes.aHeat.array as Float32Array;
+
+    const SAMPLES_PER_EDGE = 18;
+    const tmpCol = new THREE.Color();
+
+    for (let i = 0; i < poly.vertices.length; i++) {
+      const [x, y, z, wn] = projected[i];
+      vPos[i * 3] = x;
+      vPos[i * 3 + 1] = y;
+      vPos[i * 3 + 2] = z;
+      vHeat[i] = 0.25 + 0.72 * wn;
+    }
+    this.polyVertGeo.setDrawRange(0, poly.vertices.length);
+    this.polyVertGeo.attributes.position.needsUpdate = true;
+    this.polyVertGeo.attributes.aHeat.needsUpdate = true;
+
+    for (let e = 0; e < poly.edges.length; e++) {
+      const [ia, ib] = poly.edges[e];
+      const a = projected[ia];
+      const b = projected[ib];
+      const base = e * 6;
+      ePos[base] = a[0];
+      ePos[base + 1] = a[1];
+      ePos[base + 2] = a[2];
+      ePos[base + 3] = b[0];
+      ePos[base + 4] = b[1];
+      ePos[base + 5] = b[2];
+
+      tmpCol.setHSL((0.52 + a[3] * 0.36) % 1, 0.95, 0.62);
+      eCol[base] = tmpCol.r;
+      eCol[base + 1] = tmpCol.g;
+      eCol[base + 2] = tmpCol.b;
+      tmpCol.setHSL((0.52 + b[3] * 0.36) % 1, 0.95, 0.62);
+      eCol[base + 3] = tmpCol.r;
+      eCol[base + 4] = tmpCol.g;
+      eCol[base + 5] = tmpCol.b;
+
+      for (let s = 0; s < SAMPLES_PER_EDGE; s++) {
+        const u = s / (SAMPLES_PER_EDGE - 1);
+        const idx = e * SAMPLES_PER_EDGE + s;
+        gPos[idx * 3] = a[0] + (b[0] - a[0]) * u;
+        gPos[idx * 3 + 1] = a[1] + (b[1] - a[1]) * u;
+        gPos[idx * 3 + 2] = a[2] + (b[2] - a[2]) * u;
+        gHeat[idx] = a[3] + (b[3] - a[3]) * u;
+      }
+    }
+    this.polyEdgeGeo.setDrawRange(0, poly.edges.length * 2);
+    this.polyEdgeGeo.attributes.position.needsUpdate = true;
+    this.polyEdgeGeo.attributes.color.needsUpdate = true;
+    this.polyGlowGeo.setDrawRange(0, poly.edges.length * SAMPLES_PER_EDGE);
+    this.polyGlowGeo.attributes.position.needsUpdate = true;
+    this.polyGlowGeo.attributes.aHeat.needsUpdate = true;
+
+    this.audio.modulate(0.3 + Math.abs(Math.sin(this.polyAngleXW)) * 0.5 + this.micPulse * 0.3, 0.45);
+    const ko = this.lang === 'ko';
+    const label = polytopeType === 'tesseract' ? '8-Cell' : polytopeType === '16cell' ? '16-Cell' : '24-Cell';
+    return {
+      status: ko
+        ? `4D 정다포체 (${label}) · 꼭짓점 ${poly.vertices.length} · 모서리 ${poly.edges.length}`
+        : `4D Polytope (${label}) · ${poly.vertices.length} Vertices · ${poly.edges.length} Edges`,
+      formula: `θ_XW = ${((this.polyAngleXW * 180) / Math.PI % 360).toFixed(0)}°  |  θ_YZ = ${((this.polyAngleYZ * 180) / Math.PI % 360).toFixed(0)}°  |  SO(4) Clifford Rotation`,
+    };
+  }
+
+  // --- 21. COMPLEX ANALYSIS DOMAIN COLORING & CONFORMAL MAPPING ---
+  private stepDomain(dt: number): { status: string; formula: string } {
+    const { paused, speed, domainPreset, domainPoleX, domainPoleY, domainAutoOrbit } = this.params;
+    const presetMap = { zerosPoles: 0, essential: 1, sineLattice: 2, vortex: 3 } as const;
+    const pIdx = presetMap[domainPreset] ?? 0;
+
+    let px = domainPoleX;
+    let py = domainPoleY;
+    if (!paused && domainAutoOrbit && !this.domainDragActive) {
+      const a = this.elapsed * 0.35 * speed;
+      px = domainPoleX * Math.cos(a * 0.35) - domainPoleY * Math.sin(a * 0.35);
+      py = domainPoleX * Math.sin(a * 0.35) + domainPoleY * Math.cos(a * 0.35);
+    }
+
+    this.domainMat.uniforms.uResolution.value.set(this.width, this.height);
+    if (!paused) this.domainMat.uniforms.uTime.value += dt * speed;
+    this.domainMat.uniforms.uPreset.value = pIdx;
+    this.domainMat.uniforms.uPole.value.set(px, py);
+    this.domainMat.uniforms.uPulse.value = this.micPulse;
+
+    this.audio.modulate(0.3 + Math.min(0.65, Math.hypot(px, py) * 0.45) + this.micPulse * 0.3, 0.5);
+    const ko = this.lang === 'ko';
+    const eqLabels = [
+      'f(z) = (z − z₁)(z − z₂) / ((z − p₁)(z − p₀))',
+      'f(z) = exp(1.35 / (z − 0.35 p₀))',
+      'f(z) = sin(1.15 z² + 0.6 p₀) / (z² − 1)',
+      'f(z) = (z⁵ − e^{iωt}) / (z³ − p₀)',
+    ];
+    return {
+      status: ko
+        ? `복소 도메인 컬러링 · 극점 p₀ = ${px.toFixed(2)} ${py >= 0 ? '+' : '−'} ${Math.abs(py).toFixed(2)}i`
+        : `Complex Domain Coloring · Pole p₀ = ${px.toFixed(2)} ${py >= 0 ? '+' : '−'} ${Math.abs(py).toFixed(2)}i`,
+      formula: eqLabels[pIdx],
+    };
+  }
+
+  private drawFourierFreehandStroke(): void {
+    if (this.mode !== 'fourier' || this.fourierRawStroke.length < 2) return;
+    const ctx = this.hudCtx;
+    ctx.save();
+    ctx.strokeStyle = '#00F2FE';
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.shadowColor = '#00F2FE';
+    ctx.shadowBlur = 14;
+    ctx.beginPath();
+    ctx.moveTo(this.fourierRawStroke[0][0], this.fourierRawStroke[0][1]);
+    for (let i = 1; i < this.fourierRawStroke.length; i++) {
+      ctx.lineTo(this.fourierRawStroke[i][0], this.fourierRawStroke[i][1]);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
   private updateRipples(dt: number): void {
     for (let i = this.ripples.length - 1; i >= 0; i--) {
       const rp = this.ripples[i];
@@ -3213,7 +3770,7 @@ export class MathScene {
   }
 
   // =========================================================================
-  // POINTER INTERACTION (FRACTAL PAN/ZOOM, TURING BRUSH, BLACK HOLE ORBIT)
+  // POINTER INTERACTION (DRAW-TO-FOURIER, FRACTAL, TURING, BLACK HOLE, BULB, POINCARÉ, DOMAIN)
   // =========================================================================
   private updateTuringUv(e: PointerEvent): void {
     const rect = this.renderer.domElement.getBoundingClientRect();
@@ -3222,7 +3779,25 @@ export class MathScene {
     this.turingBrushUv.set(Math.max(0, Math.min(1, u)), Math.max(0, Math.min(1, v)));
   }
 
+  private updateDomainPoleFromPointer(e: PointerEvent): void {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const minDim = Math.max(1, Math.min(rect.width, rect.height));
+    const re = ((e.clientX - rect.left - rect.width * 0.5) / minDim) * 3.4;
+    const im = -((e.clientY - rect.top - rect.height * 0.5) / minDim) * 3.4;
+    const clampedRe = Math.max(-2.2, Math.min(2.2, re));
+    const clampedIm = Math.max(-2.2, Math.min(2.2, im));
+    this.params.domainPoleX = clampedRe;
+    this.params.domainPoleY = clampedIm;
+    this.onDomainPoleDrag?.(clampedRe, clampedIm);
+  }
+
   private handlePointerDown(e: PointerEvent): void {
+    if (this.mode === 'fourier' && this.params.fourierDrawMode) {
+      this.fourierDrawing = true;
+      const rect = this.renderer.domElement.getBoundingClientRect();
+      this.fourierRawStroke = [[e.clientX - rect.left, e.clientY - rect.top]];
+      return;
+    }
     if (this.mode === 'fractal') {
       this.fractalDragActive = true;
       this.fractalLastPtrX = e.clientX;
@@ -3234,10 +3809,31 @@ export class MathScene {
       this.bhDragActive = true;
       this.bhLastPtrX = e.clientX;
       this.bhLastPtrY = e.clientY;
+    } else if (this.mode === 'mandelbulb') {
+      this.bulbDragActive = true;
+      this.bulbLastPtrX = e.clientX;
+      this.bulbLastPtrY = e.clientY;
+    } else if (this.mode === 'poincare') {
+      this.poincareDragActive = true;
+      this.poincareLastPtrX = e.clientX;
+      this.poincareLastPtrY = e.clientY;
+    } else if (this.mode === 'domain') {
+      this.domainDragActive = true;
+      this.updateDomainPoleFromPointer(e);
     }
   }
 
   private handlePointerMove(e: PointerEvent): void {
+    if (this.mode === 'fourier' && this.fourierDrawing) {
+      const rect = this.renderer.domElement.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
+      const last = this.fourierRawStroke[this.fourierRawStroke.length - 1];
+      if (!last || Math.hypot(x - last[0], y - last[1]) > 4) {
+        this.fourierRawStroke.push([x, y]);
+      }
+      return;
+    }
     if (this.mode === 'fractal' && this.fractalDragActive) {
       const dx = e.clientX - this.fractalLastPtrX;
       const dy = e.clientY - this.fractalLastPtrY;
@@ -3256,43 +3852,202 @@ export class MathScene {
       this.bhLastPtrY = e.clientY;
       this.bhYaw -= dx * 0.006;
       this.bhPitch = Math.max(-1.1, Math.min(1.1, this.bhPitch + dy * 0.006));
+    } else if (this.mode === 'mandelbulb' && this.bulbDragActive) {
+      const dx = e.clientX - this.bulbLastPtrX;
+      const dy = e.clientY - this.bulbLastPtrY;
+      this.bulbLastPtrX = e.clientX;
+      this.bulbLastPtrY = e.clientY;
+      this.bulbYaw -= dx * 0.0065;
+      this.bulbPitch = Math.max(-1.35, Math.min(1.35, this.bulbPitch + dy * 0.0065));
+    } else if (this.mode === 'poincare' && this.poincareDragActive) {
+      const dx = e.clientX - this.poincareLastPtrX;
+      const dy = e.clientY - this.poincareLastPtrY;
+      this.poincareLastPtrX = e.clientX;
+      this.poincareLastPtrY = e.clientY;
+      const scale = 2.0 / Math.max(1, Math.min(this.width, this.height));
+      this.poincarePanX -= dx * scale;
+      this.poincarePanY += dy * scale;
+      const r = Math.hypot(this.poincarePanX, this.poincarePanY);
+      if (r > 0.88) {
+        this.poincarePanX *= 0.88 / r;
+        this.poincarePanY *= 0.88 / r;
+      }
+    } else if (this.mode === 'domain' && this.domainDragActive) {
+      this.updateDomainPoleFromPointer(e);
     }
   }
 
   private handlePointerUp(): void {
+    if (this.fourierDrawing) {
+      this.fourierDrawing = false;
+      if (this.fourierRawStroke.length >= 6) {
+        // Flip Y for mathematical Cartesian plane before DFT
+        const cartesian: Array<[number, number]> = this.fourierRawStroke.map(([x, y]) => [x, -y]);
+        const terms = computeCustomFourierCoeffs(cartesian, 128);
+        if (terms.length > 0) {
+          setCustomDrawnFourierCoeffs(terms);
+          this.params.fourierPreset = 'drawn';
+          this.params.fourierDrawMode = false;
+          this.fourierTrail = [];
+          this.fourierTime = 0;
+          this.controls.enabled = true;
+          this.audio.triggerNote(0.68, 0.85, 0, true);
+          this.onDrawnCurveReady?.();
+        }
+      }
+      this.fourierRawStroke = [];
+    }
     this.fractalDragActive = false;
     this.turingBrushActive = false;
     this.bhDragActive = false;
+    this.bulbDragActive = false;
+    this.poincareDragActive = false;
+    this.domainDragActive = false;
   }
 
   private handleWheel(e: WheelEvent): void {
-    if (this.mode !== 'fractal') return;
-    e.preventDefault();
-    const factor = Math.exp(-e.deltaY * 0.0014);
-    this.fractalWheelMult = Math.max(0.25, Math.min(4000, this.fractalWheelMult * factor));
+    if (this.mode === 'fractal') {
+      e.preventDefault();
+      const factor = Math.exp(-e.deltaY * 0.0014);
+      this.fractalWheelMult = Math.max(0.25, Math.min(4000, this.fractalWheelMult * factor));
+    } else if (this.mode === 'mandelbulb') {
+      e.preventDefault();
+      const factor = Math.exp(-e.deltaY * 0.0011);
+      this.bulbWheelMult = Math.max(0.45, Math.min(2.8, this.bulbWheelMult * factor));
+    }
   }
 
   // =========================================================================
-  // RENDER PASS (DIRECT OR HDR UNREAL BLOOM POSTPROCESSING)
+  // RENDER PASS (SPLIT-SCREEN A|B SCISSOR, LONG-EXPOSURE SILK TRAILS, HDR BLOOM)
   // =========================================================================
-  private renderActiveFrame(): void {
-    let activeScene: THREE.Scene = this.scene;
-    let activeCam: THREE.Camera = this.camera;
+  private getActiveSceneAndCam(): { activeScene: THREE.Scene; activeCam: THREE.Camera } {
+    if (this.mode === 'fractal') return { activeScene: this.fractalScene, activeCam: this.orthoCamera };
+    if (this.mode === 'blackhole') return { activeScene: this.blackHoleScene, activeCam: this.orthoCamera };
+    if (this.mode === 'turing') return { activeScene: this.turingDisplayScene, activeCam: this.orthoCamera };
+    if (this.mode === 'mandelbulb') return { activeScene: this.mandelbulbScene, activeCam: this.orthoCamera };
+    if (this.mode === 'poincare') return { activeScene: this.poincareScene, activeCam: this.orthoCamera };
+    if (this.mode === 'domain') return { activeScene: this.domainScene, activeCam: this.orthoCamera };
+    return { activeScene: this.scene, activeCam: this.camera };
+  }
+
+  private renderSplitComparison(activeScene: THREE.Scene, activeCam: THREE.Camera): void {
+    const splitX = Math.max(1, Math.min(this.width - 1, Math.round(this.width * this.params.splitRatio)));
+    const prevThemeIdx = THEME_INDEX[this.params.theme] ?? 0;
+    const altThemeIdx = prevThemeIdx === 1 ? 0 : 1; // Solar Gold vs Cyber Neon contrast!
+
+    this.renderer.setScissorTest(true);
+
+    // --- SIDE A (LEFT HALF) ---
+    this.renderer.setScissor(0, 0, splitX, this.height);
     if (this.mode === 'fractal') {
-      activeScene = this.fractalScene;
-      activeCam = this.orthoCamera;
+      const prevM = this.fractalMat.uniforms.uIsMandelbrot.value;
+      const prevCenter = this.fractalMat.uniforms.uCenter.value.clone();
+      this.fractalMat.uniforms.uIsMandelbrot.value = 1;
+      this.fractalMat.uniforms.uCenter.value.set(-0.55, 0);
+      this.renderer.render(activeScene, activeCam);
+      this.fractalMat.uniforms.uIsMandelbrot.value = prevM;
+      this.fractalMat.uniforms.uCenter.value.copy(prevCenter);
+    } else {
+      this.renderer.render(activeScene, activeCam);
+    }
+
+    // --- SIDE B (RIGHT HALF) ---
+    this.renderer.setScissor(splitX, 0, this.width - splitX, this.height);
+    if (this.mode === 'threebody') {
+      this.threeBodyGroup.visible = false;
+      this.tbChaosGroup.visible = true;
+      this.renderer.render(activeScene, activeCam);
+      this.tbChaosGroup.visible = false;
+      this.threeBodyGroup.visible = true;
+    } else if (this.mode === 'phyllotaxis') {
+      // Compare Golden Angle (Left) vs 0.2° off-angle 137.30° (Right)!
+      const posAttr = this.phylloGeo.attributes.position as THREE.BufferAttribute;
+      const saved = (posAttr.array as Float32Array).slice();
+      const count = this.params.phylloCount;
+      const dome = this.params.phylloDome;
+      const rad = (137.3 * Math.PI) / 180;
+      const arr = posAttr.array as Float32Array;
+      for (let i = 0; i < count; i++) {
+        const frac = (i + 0.5) / count;
+        const r = Math.sqrt(frac) * 3.85;
+        const theta = i * rad;
+        arr[i * 3] = r * Math.cos(theta);
+        arr[i * 3 + 1] = dome * 1.45 * Math.cos((Math.PI * 0.5) * Math.sqrt(frac));
+        arr[i * 3 + 2] = r * Math.sin(theta);
+      }
+      posAttr.needsUpdate = true;
+      this.renderer.render(activeScene, activeCam);
+      arr.set(saved);
+      posAttr.needsUpdate = true;
+    } else if (this.mode === 'fractal') {
+      const prevM = this.fractalMat.uniforms.uIsMandelbrot.value;
+      this.fractalMat.uniforms.uIsMandelbrot.value = 0;
+      this.renderer.render(activeScene, activeCam);
+      this.fractalMat.uniforms.uIsMandelbrot.value = prevM;
     } else if (this.mode === 'blackhole') {
-      activeScene = this.blackHoleScene;
-      activeCam = this.orthoCamera;
-    } else if (this.mode === 'turing') {
-      activeScene = this.turingDisplayScene;
-      activeCam = this.orthoCamera;
+      this.blackHoleMat.uniforms.uTheme.value = altThemeIdx;
+      this.renderer.render(activeScene, activeCam);
+      this.blackHoleMat.uniforms.uTheme.value = prevThemeIdx;
+    } else if (this.mode === 'mandelbulb') {
+      const prevPow = this.mandelbulbMat.uniforms.uPower.value;
+      this.mandelbulbMat.uniforms.uPower.value = 5.0;
+      this.mandelbulbMat.uniforms.uTheme.value = altThemeIdx;
+      this.renderer.render(activeScene, activeCam);
+      this.mandelbulbMat.uniforms.uPower.value = prevPow;
+      this.mandelbulbMat.uniforms.uTheme.value = prevThemeIdx;
+    } else if (this.mode === 'poincare') {
+      const prevP = this.poincareMat.uniforms.uP.value;
+      const prevQ = this.poincareMat.uniforms.uQ.value;
+      this.poincareMat.uniforms.uP.value = prevP === 5 && prevQ === 4 ? 7 : 5;
+      this.poincareMat.uniforms.uQ.value = prevP === 5 && prevQ === 4 ? 3 : 4;
+      this.poincareMat.uniforms.uTheme.value = altThemeIdx;
+      this.renderer.render(activeScene, activeCam);
+      this.poincareMat.uniforms.uP.value = prevP;
+      this.poincareMat.uniforms.uQ.value = prevQ;
+      this.poincareMat.uniforms.uTheme.value = prevThemeIdx;
+    } else if (this.mode === 'domain') {
+      const prevP = this.domainMat.uniforms.uPreset.value;
+      this.domainMat.uniforms.uPreset.value = prevP === 1 ? 3 : 1;
+      this.renderer.render(activeScene, activeCam);
+      this.domainMat.uniforms.uPreset.value = prevP;
+    } else {
+      // Complementary theme side-by-side for any other 3D/FBO world!
+      for (const mat of ACTIVE_PARTICLE_MATS) {
+        if (mat.uniforms.uTheme) mat.uniforms.uTheme.value = altThemeIdx;
+      }
+      if (this.turingRenderMat) this.turingRenderMat.uniforms.uTheme.value = altThemeIdx;
+      this.renderer.render(activeScene, activeCam);
+      for (const mat of ACTIVE_PARTICLE_MATS) {
+        if (mat.uniforms.uTheme) mat.uniforms.uTheme.value = prevThemeIdx;
+      }
+      if (this.turingRenderMat) this.turingRenderMat.uniforms.uTheme.value = prevThemeIdx;
+    }
+
+    this.renderer.setScissorTest(false);
+  }
+
+  private renderActiveFrame(): void {
+    const { activeScene, activeCam } = this.getActiveSceneAndCam();
+
+    if (this.params.splitCompare) {
+      this.renderSplitComparison(activeScene, activeCam);
+      return;
     }
 
     const effectiveBloom = this.params.bloomStrength + this.micPulse * 0.42;
-    if (effectiveBloom > 0.02) {
+    const useLongExposure = this.params.longExposure > 0.02;
+
+    if (effectiveBloom > 0.02 || useLongExposure) {
       this.renderPass.scene = activeScene;
       this.renderPass.camera = activeCam;
+      if (useLongExposure) {
+        this.afterimagePass.enabled = true;
+        this.afterimagePass.uniforms['damp'].value = this.clearAfterimageNextFrame ? 0.0 : this.params.longExposure;
+        this.clearAfterimageNextFrame = false;
+      } else {
+        this.afterimagePass.enabled = false;
+      }
+      this.bloomPass.enabled = effectiveBloom > 0.02;
       this.bloomPass.strength = Math.min(1.8, effectiveBloom);
       this.composer.render();
     } else {
@@ -3307,8 +4062,10 @@ export class MathScene {
     if (this.disposed) return;
     this.rafId = requestAnimationFrame(this.loop);
 
-    const dt = Math.min(0.05, (now - this.lastFrame) / 1000);
+    const rawDt = Math.min(0.05, (now - this.lastFrame) / 1000);
     this.lastFrame = now;
+    // Shift Bullet-Time smoothly dilates time to 0.18x!
+    const dt = rawDt * (this.params.bulletTime ? 0.18 : 1.0);
     this.elapsed += dt;
 
     this.fpsCount++;
@@ -3334,6 +4091,12 @@ export class MathScene {
       readout = this.stepBlackHole(dt);
     } else if (this.mode === 'turing') {
       readout = this.stepTuring();
+    } else if (this.mode === 'mandelbulb') {
+      readout = this.stepMandelbulb(dt);
+    } else if (this.mode === 'poincare') {
+      readout = this.stepPoincare(dt);
+    } else if (this.mode === 'domain') {
+      readout = this.stepDomain(dt);
     } else {
       this.controls.update();
       if (this.mode === 'zeta') readout = this.stepZeta(dt);
@@ -3349,9 +4112,15 @@ export class MathScene {
       else if (this.mode === 'pendulum') readout = this.stepPendulum(dt);
       else if (this.mode === 'orbital') readout = this.stepOrbital(dt);
       else if (this.mode === 'threebody') readout = this.stepThreeBody(dt);
+      else if (this.mode === 'tesseract') readout = this.stepTesseract(dt);
       else readout = this.stepCustom(dt);
 
+      this.drawFourierFreehandStroke();
       this.updateRipples(dt);
+    }
+
+    if (this.params.bulletTime) {
+      this.audio.modulate(0.08, 0.85);
     }
 
     this.renderActiveFrame();
@@ -3419,6 +4188,9 @@ export class MathScene {
     disposeScene(this.blackHoleScene);
     disposeScene(this.turingSimScene);
     disposeScene(this.turingDisplayScene);
+    disposeScene(this.mandelbulbScene);
+    disposeScene(this.poincareScene);
+    disposeScene(this.domainScene);
     this.turingRT_A?.dispose();
     this.turingRT_B?.dispose();
     this.composer?.dispose();

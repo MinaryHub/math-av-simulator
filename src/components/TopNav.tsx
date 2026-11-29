@@ -2,9 +2,12 @@ import {
   Activity,
   Camera,
   Check,
+  Columns2,
   Compass,
   EyeOff,
+  Frame,
   Globe,
+  Hourglass,
   Share2,
   Square,
   Video,
@@ -21,12 +24,17 @@ interface TopNavProps {
   isRecording: boolean;
   shareCopied: boolean;
   autoTour: boolean;
+  splitCompare: boolean;
+  bulletTime: boolean;
   onSelectMode: (mode: FormulaMode) => void;
   onToggleLanguage: () => void;
   onSnapshot: () => void;
+  onExportPoster: () => void;
   onToggleRecord: () => void;
   onShareLink: () => void;
   onToggleAutoTour: () => void;
+  onToggleSplitCompare: () => void;
+  onToggleBulletTime: () => void;
   onEnterCinema: () => void;
 }
 
@@ -38,23 +46,28 @@ export function TopNav({
   isRecording,
   shareCopied,
   autoTour,
+  splitCompare,
+  bulletTime,
   onSelectMode,
   onToggleLanguage,
   onSnapshot,
+  onExportPoster,
   onToggleRecord,
   onShareLink,
   onToggleAutoTour,
+  onToggleSplitCompare,
+  onToggleBulletTime,
   onEnterCinema,
 }: TopNavProps) {
   const ui = UI_I18N[lang];
   const formulaLabels = FORMULA_I18N[lang];
 
   return (
-    <header className="fixed top-3 left-3 z-20 flex flex-col gap-2 max-w-[calc(100vw-88px)] sm:max-w-[calc(100vw-344px)] pointer-events-auto">
-      {/* 17-World Horizontal Tab Bar */}
+    <header className="fixed top-3 left-3 right-3 sm:right-[336px] z-20 flex flex-col gap-1.5 pointer-events-none">
+      {/* Formula Selector Pills (Scrollable Single Row across all 21 Worlds) */}
       <nav
         aria-label={ui.navAria}
-        className="glass-panel rounded-2xl p-1.5 flex items-center gap-1 overflow-x-auto thin-scroll whitespace-nowrap"
+        className="glass-panel rounded-2xl p-1.5 flex items-center gap-1 overflow-x-auto thin-scroll pointer-events-auto"
       >
         {ALL_MODES.map((m) => {
           const meta = FORMULA_CATALOG[m];
@@ -81,8 +94,8 @@ export function TopNav({
         })}
       </nav>
 
-      {/* Creator Tools + Live Telemetry Strip */}
-      <div className="flex flex-wrap items-center gap-1.5 text-xs font-mono tabular-nums text-slate-300/90 px-0.5">
+      {/* Creator Tools + Visual Beauty Toolbar + Live Telemetry */}
+      <div className="flex flex-wrap items-center gap-1.5 text-xs font-mono tabular-nums text-slate-300/90 px-0.5 pointer-events-auto">
         <button
           id="btn-lang-toggle"
           type="button"
@@ -97,6 +110,32 @@ export function TopNav({
         </button>
 
         <button
+          id="btn-compare"
+          type="button"
+          onClick={onToggleSplitCompare}
+          title={ui.compareTitle}
+          className={`glass-panel glass-btn px-2 py-1 rounded-lg flex items-center gap-1 shrink-0 cursor-pointer font-sans ${
+            splitCompare ? 'tab-active' : 'text-slate-200'
+          }`}
+        >
+          <Columns2 className={`w-3 h-3 ${splitCompare ? 'text-[#00F2FE]' : 'text-amber-400'}`} />
+          <span>{ui.compareLabel}</span>
+        </button>
+
+        <button
+          id="btn-bullettime"
+          type="button"
+          onClick={onToggleBulletTime}
+          title={ui.bulletTimeLabel}
+          className={`glass-panel glass-btn px-2 py-1 rounded-lg flex items-center gap-1 shrink-0 cursor-pointer font-sans ${
+            bulletTime ? 'border-purple-400/80 bg-purple-500/20 text-purple-200' : 'text-slate-200'
+          }`}
+        >
+          <Hourglass className={`w-3 h-3 ${bulletTime ? 'text-purple-300 animate-pulse' : 'text-slate-300'}`} />
+          <span className="hidden xl:inline">{bulletTime ? '0.18×' : 'Shift'}</span>
+        </button>
+
+        <button
           id="btn-snapshot"
           type="button"
           onClick={onSnapshot}
@@ -105,6 +144,17 @@ export function TopNav({
         >
           <Camera className="w-3 h-3 text-[#00F2FE]" />
           <span className="hidden md:inline">PNG</span>
+        </button>
+
+        <button
+          id="btn-poster"
+          type="button"
+          onClick={onExportPoster}
+          title={ui.posterTitle}
+          className="glass-panel glass-btn px-2 py-1 rounded-lg flex items-center gap-1 shrink-0 cursor-pointer font-sans text-slate-200"
+        >
+          <Frame className="w-3 h-3 text-amber-300" />
+          <span className="hidden lg:inline">{ui.posterBtn}</span>
         </button>
 
         <button
@@ -136,7 +186,7 @@ export function TopNav({
           ) : (
             <Share2 className="w-3 h-3 text-[#00F2FE]" />
           )}
-          <span className="hidden md:inline">{shareCopied ? ui.shareCopied : 'Share'}</span>
+          <span className="hidden lg:inline">{shareCopied ? ui.shareCopied : 'Share'}</span>
         </button>
 
         <button
@@ -149,7 +199,7 @@ export function TopNav({
           }`}
         >
           <Compass className={`w-3 h-3 ${autoTour ? 'text-[#00F2FE] animate-spin' : 'text-slate-300'}`} />
-          <span className="hidden lg:inline">{autoTour ? ui.tourStop : ui.tourStart}</span>
+          <span className="hidden 2xl:inline">{autoTour ? ui.tourStop : ui.tourStart}</span>
         </button>
 
         <button
@@ -160,14 +210,14 @@ export function TopNav({
           className="glass-panel glass-btn px-2 py-1 rounded-lg flex items-center gap-1 shrink-0 cursor-pointer font-sans text-slate-200"
         >
           <EyeOff className="w-3 h-3 text-slate-300" />
-          <span className="hidden xl:inline">{ui.cinemaHide}</span>
+          <span className="hidden 2xl:inline">{ui.cinemaHide}</span>
         </button>
 
         <span className="glass-panel px-2 py-1 rounded-lg flex items-center gap-1 shrink-0">
           <Activity className="w-3 h-3 text-emerald-400" />
           <span>{fps} FPS</span>
         </span>
-        <span className="glass-panel px-2.5 py-1 rounded-lg text-[#00F2FE] truncate max-w-[180px] sm:max-w-xs">
+        <span className="glass-panel px-2.5 py-1 rounded-lg text-[#00F2FE] truncate max-w-[160px] sm:max-w-[230px]">
           {statusText}
         </span>
       </div>
