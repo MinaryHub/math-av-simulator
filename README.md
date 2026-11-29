@@ -1,6 +1,6 @@
 # Mathematical Cosmos — 3D Audio-Visual Simulator
 
-An interactive 3D WebGL (Three.js `ShaderMaterial`, `BufferGeometry`, `UnrealBloomPass` & GPU FBO Ping-Pong) and Web Audio API generative sound studio visualizing **17 timeless mathematical & physics worlds** at 60fps+ — with instant **English / 한국어** switching (`EN / 한`, shortcut `L`), **4 color themes**, **Creator Suite (HD PNG / 60fps WebM / Share URL / Auto-Tour / Cinema Mode)**, and **Mic VJ FFT reactive audio**.
+An interactive 3D WebGL (Three.js `ShaderMaterial`, `BufferGeometry`, `UnrealBloomPass` & GPU FBO Ping-Pong) and Web Audio API generative sound studio visualizing **19 timeless mathematical & physics worlds** at 60fps+ — with instant **English / 한국어** switching (`EN / 한`, shortcut `L`), **4 color themes**, **Creator Suite (HD PNG / 60fps WebM / Share URL / Auto-Tour / Cinema Mode)**, and **Mic VJ FFT reactive audio**.
 
 <p align="center">
   <img src="./screenshots/demo-showcase.gif" alt="Mathematical Cosmos Demo Showcase" width="100%" />
@@ -16,7 +16,7 @@ An interactive 3D WebGL (Three.js `ShaderMaterial`, `BufferGeometry`, `UnrealBlo
 
 ---
 
-## 17 Interactive Mathematical & Physics Worlds
+## 19 Interactive Mathematical & Physics Worlds
 
 | 1. Riemann Zeta $\zeta(\tfrac{1}{2}+it)$ (`1`) | 2. Euler Identity Taylor Series $e^{ix}$ (`2`) |
 | :---: | :---: |
@@ -58,6 +58,11 @@ An interactive 3D WebGL (Three.js `ShaderMaterial`, `BufferGeometry`, `UnrealBlo
 | ![Three-Body Chaos](./screenshots/15-three-body.png) | ![Black Hole Lensing](./screenshots/16-blackhole-lensing.png) |
 | Symplectic Velocity-Verlet integrator (Figure-8, Butterfly, Lagrange, Slingshot) | Real-time GLSL geodesic raymarching with Doppler accretion disk & Einstein ring |
 
+| 18. Poincaré Disk · Hyperbolic $\{p,q\}$ Tiling (`P`) | 19. Poincaré Section · Hénon–Heiles (`O`) |
+| :---: | :---: |
+| ![Poincaré Disk Hyperbolic Tiling](./screenshots/18-poincare-disk.png) | ![Poincaré Section Hénon–Heiles](./screenshots/19-poincare-section.png) |
+| GPU reflection-group folding of $ds^2 = \frac{4\,\lvert dz\rvert^2}{(1-\lvert z\rvert^2)^2}$ with live Möbius isometries, disk ↔ upper half-plane, and an expanding circle whose length grows like $2\pi\sinh\rho$ | 4th-order Yoshida symplectic orbits pierce $\Sigma = \{x=0,\ p_x>0\}$, painting KAM islands that dissolve into chaos as $E \to \tfrac{1}{6}$ |
+
 | 17. Custom 3D Parametric Formula Lab (`C`) |
 | :---: |
 | ![Custom 3D Formula Sandbox](./screenshots/17-custom-sandbox.png) |
@@ -66,6 +71,10 @@ An interactive 3D WebGL (Three.js `ShaderMaterial`, `BufferGeometry`, `UnrealBlo
 ---
 
 ## Visual, Audio & Creator Features
+
+- **Semantic Equation Colouring**: every KaTeX formula marks its roles — the live **variable** you watch move, the tunable **parameter**, and the **invariant / result** — in three theme-aware hues with a small legend, so a symbol can be traced to what it does on screen
+- **Typeset In-Scene Labels**: a tiny TeX-flavoured canvas typesetter sets HUD labels in the KaTeX fonts with real superscripts, subscripts and math italics (e.g. $e^{i\pi} = -1$, $\zeta(\tfrac12 + 14.135i) = 0$, $p_y$) instead of raw `e^{iπ}` source text
+- **Cinema Mode Equation Plaques**: in Cinema / Auto-Tour exhibition mode each world's governing equation appears large and centred like a museum caption, then dissolves; the formula card also resolves in from a soft blur when worlds change (both respect `prefers-reduced-motion`)
 
 - **4 Real-Time Color Themes**: Cyber Neon · Solar Gold · Aurora Emerald · Arctic Ice (live GLSL `uTheme` uniform)
 - **HDR Unreal Bloom Postprocessing**: Real-time `EffectComposer` + `UnrealBloomPass` intensity slider
@@ -78,7 +87,7 @@ An interactive 3D WebGL (Three.js `ShaderMaterial`, `BufferGeometry`, `UnrealBlo
   - 3 polyphonic timbres (**Piano Bell**, **Crystal Harp**, **Space Pad**) constrained to **Lydian** or **Pentatonic** scales with 3.4s stereo hall reverb
   - Live **Low-Pass Filter (LPF)** cutoff & reverb wet modulated by trajectory curvature and speed
   - **Mic / Audio-In VJ Mode**: Real-time FFT bass/mid/treble energy pulsing particle shaders & HDR Bloom
-- **Keyboard Shortcuts**: `1`–`9`, `0`, `-`, `=`, `Q`, `W`, `E`, `B`, `C` (switch worlds) · `Space` (play/pause) · `R` (reset camera) · `M` (sound) · `L` (EN/한) · `H` / `Esc` (Cinema Mode)
+- **Keyboard Shortcuts**: `1`–`9`, `0`, `-`, `=`, `Q`, `W`, `E`, `B`, `P`, `O`, `C` (switch worlds) · `Space` (play/pause) · `R` (reset camera) · `M` (sound) · `L` (EN/한) · `H` / `Esc` (Cinema Mode)
 
 ---
 

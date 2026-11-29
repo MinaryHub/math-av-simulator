@@ -16,13 +16,48 @@ export const THEME_BG_HEX: Record<ColorTheme, number> = {
 
 export const THEME_META: Record<
   ColorTheme,
-  { bg: string; primary: string; secondary: string; swatch: string }
+  { bg: string; primary: string; secondary: string; swatch: string; katex: [string, string, string] }
 > = {
-  cyber: { bg: '#0B0F19', primary: '#00F2FE', secondary: '#FF2A85', swatch: 'linear-gradient(135deg,#00F2FE,#FF2A85)' },
-  solar: { bg: '#0C0907', primary: '#FBBF24', secondary: '#F97316', swatch: 'linear-gradient(135deg,#FDE047,#EA580C)' },
-  aurora: { bg: '#061012', primary: '#10B981', secondary: '#38BDF8', swatch: 'linear-gradient(135deg,#34D399,#38BDF8)' },
-  arctic: { bg: '#090D16', primary: '#E2E8F0', secondary: '#60A5FA', swatch: 'linear-gradient(135deg,#F8FAFC,#60A5FA)' },
+  cyber: { bg: '#0B0F19', primary: '#00F2FE', secondary: '#FF2A85', swatch: 'linear-gradient(135deg,#00F2FE,#FF2A85)', katex: ['#5EF6FF', '#FF6FAE', '#FDE68A'] },
+  solar: { bg: '#0C0907', primary: '#FBBF24', secondary: '#F97316', swatch: 'linear-gradient(135deg,#FDE047,#EA580C)', katex: ['#FDE047', '#FB923C', '#7DD3FC'] },
+  aurora: { bg: '#061012', primary: '#10B981', secondary: '#38BDF8', swatch: 'linear-gradient(135deg,#34D399,#38BDF8)', katex: ['#5EEAD4', '#7DD3FC', '#FDE68A'] },
+  arctic: { bg: '#090D16', primary: '#E2E8F0', secondary: '#60A5FA', swatch: 'linear-gradient(135deg,#F8FAFC,#60A5FA)', katex: ['#93C5FD', '#C4B5FD', '#FDE68A'] },
 };
+
+// JS mirror of the GLSL themeRamp stops (for line colours & HUD accents)
+const THEME_STOPS: Record<ColorTheme, { stops: number[][]; at: number[] }> = {
+  cyber: {
+    stops: [[0.23, 0.16, 0.8], [0.0, 0.72, 0.92], [0.0, 0.95, 1.0], [1.0, 0.16, 0.52], [1.0, 0.88, 0.96]],
+    at: [0, 0.3, 0.6, 0.86, 1],
+  },
+  solar: {
+    stops: [[0.32, 0.08, 0.04], [0.88, 0.34, 0.06], [0.99, 0.75, 0.14], [1.0, 0.92, 0.55], [1.0, 0.98, 0.92]],
+    at: [0, 0.3, 0.62, 0.86, 1],
+  },
+  aurora: {
+    stops: [[0.03, 0.24, 0.32], [0.06, 0.68, 0.48], [0.2, 0.92, 0.68], [0.22, 0.76, 0.98], [0.88, 0.99, 1.0]],
+    at: [0, 0.3, 0.6, 0.86, 1],
+  },
+  arctic: {
+    stops: [[0.18, 0.26, 0.44], [0.38, 0.65, 0.98], [0.76, 0.86, 0.96], [0.92, 0.96, 1.0], [1.0, 1.0, 1.0]],
+    at: [0, 0.3, 0.62, 0.86, 1],
+  },
+};
+
+export function themeRampRGB(t: number, theme: ColorTheme): [number, number, number] {
+  const { stops, at } = THEME_STOPS[theme] ?? THEME_STOPS.cyber;
+  const x = Math.max(0, Math.min(1, t));
+  for (let i = 1; i < at.length; i++) {
+    if (x <= at[i]) {
+      const f = (x - at[i - 1]) / (at[i] - at[i - 1]);
+      const a = stops[i - 1];
+      const b = stops[i];
+      return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
+    }
+  }
+  const last = stops[stops.length - 1];
+  return [last[0], last[1], last[2]];
+}
 
 // Shared 4-Theme GLSL Color Ramp helper
 const GLSL_THEME_PALETTE = /* glsl */ `
@@ -425,6 +460,193 @@ export const TURING_RENDER_FRAG = /* glsl */ `
     float edge = smoothstep(0.04, 0.36, b);
     vec3 col = mix(obsidian, themeRamp(clamp(b * 2.35 + uPulse * 0.25, 0.0, 1.0), uTheme), edge);
     col += themeRamp(0.9, uTheme) * spec * 0.42 * edge;
+
+    gl_FragColor = vec4(col, 1.0);
+  }
+`;
+
+// =========================================================================
+// POINCARÉ DISK / UPPER HALF-PLANE · REGULAR HYPERBOLIC {p,q} TILING
+// Every pixel is folded into the Schwarz triangle (π/p, π/q, π/2) by
+// reflections in its three geodesic sides; the reflection word is then
+// replayed backwards on the origin to recover the tile's own centre, so each
+// p-gon keeps one stable colour while the Möbius flow carries it across H².
+// =========================================================================
+export const POINCARE_FRAG = /* glsl */ `
+  precision highp float;
+  varying vec2 vUv;
+
+  uniform vec2 uResolution;
+  uniform float uTime;
+  uniform float uP;
+  uniform float uD;
+  uniform float uR;
+  uniform vec2 uA;
+  uniform float uRot;
+  uniform int uModel;
+  uniform float uWaveR;
+  uniform float uWaveAmp;
+  uniform float uPulse;
+  uniform int uTheme;
+  ${GLSL_THEME_PALETTE}
+
+  #define PI 3.14159265359
+  #define MAX_FOLDS 64
+
+  vec2 cmul(vec2 a, vec2 b) { return vec2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x); }
+  vec2 cdiv(vec2 a, vec2 b) { return vec2(a.x * b.x + a.y * b.y, a.y * b.x - a.x * b.y) / dot(b, b); }
+  vec2 cexpi(float t) { return vec2(cos(t), sin(t)); }
+  float atanh1(float x) { x = min(x, 0.999999); return 0.5 * log((1.0 + x) / (1.0 - x)); }
+
+  void main() {
+    vec3 obsidian = vec3(0.043, 0.059, 0.098);
+    float aspect = uResolution.x / max(1.0, uResolution.y);
+    vec2 p = (vUv - 0.5) * 2.0 * vec2(aspect, 1.0);
+    float pixel = 2.0 / max(1.0, uResolution.y);
+
+    // ---- Screen -> unit disk 𝔻 (directly, or via the Cayley map from H) ----
+    vec2 z;
+    float scale;
+    if (uModel == 0) {
+      float R = 0.93;
+      z = p / R;
+      scale = pixel / R;
+    } else {
+      float k = 1.35;
+      vec2 w = vec2(p.x * k, (p.y + 0.9) * k);
+      vec2 den = w + vec2(0.0, 1.0);
+      z = cdiv(w - vec2(0.0, 1.0), den);       // z = (w − i)/(w + i)
+      scale = pixel * k * 2.0 / dot(den, den);  // |dz/dw| = 2/|w + i|²
+      if (w.y <= 0.0) z = vec2(2.0, 0.0);
+    }
+
+    float rz = length(z);
+    float rimPx = abs(rz - 1.0) / max(scale, 1e-6);
+    vec3 rimCol = themeRamp(0.62, uTheme);
+    if (rz >= 1.0) {
+      // The ideal boundary ∂H² glows: points at infinite hyperbolic distance
+      float halo = exp(-rimPx / 10.0) * 0.28 + exp(-rimPx / 1.6) * 0.7;
+      vec2 q = vUv - 0.5;
+      vec3 bg = obsidian * (1.0 - 0.35 * dot(q, q));
+      gl_FragColor = vec4(bg + rimCol * halo * (1.0 + uPulse * 0.6), 1.0);
+      return;
+    }
+
+    // Hyperbolic distance from the viewer's centre (for the expanding circle wave)
+    float rhoView = 2.0 * atanh1(rz);
+
+    // ---- Möbius isometry of 𝔻:  z ↦ e^{iθ}(z + a)/(1 + āz) ----
+    vec2 aBar = vec2(uA.x, -uA.y);
+    vec2 den = vec2(1.0, 0.0) + cmul(aBar, z);
+    z = cmul(cexpi(uRot), cdiv(z + uA, den));
+    scale *= (1.0 - dot(uA, uA)) / dot(den, den);
+
+    // ---- Fold into the fundamental Schwarz triangle ----
+    float sector = 2.0 * PI / uP;
+    float halfA = PI / uP;
+    vec2 c = vec2(uD, 0.0);
+    float r2 = uR * uR;
+    float opAng[MAX_FOLDS];
+    float opMir[MAX_FOLDS];
+    float opInv[MAX_FOLDS];
+    int nOps = 0;
+    float parity = 0.0;
+    float depth = 0.0;
+
+    for (int i = 0; i < MAX_FOLDS; i++) {
+      float ang = atan(z.y, z.x);
+      float k = floor(ang / sector);
+      float a2 = ang - k * sector;
+      float mir = 0.0;
+      if (a2 > halfA) { a2 = sector - a2; mir = 1.0; }
+      z = length(z) * cexpi(a2);
+      opAng[i] = mir > 0.5 ? (k + 1.0) * sector : k * sector;
+      opMir[i] = mir;
+      parity += mir;
+
+      vec2 dz = z - c;
+      float l2 = dot(dz, dz);
+      nOps = i + 1;
+      if (l2 < r2) {
+        z = c + dz * (r2 / l2);
+        scale *= r2 / l2;
+        opInv[i] = 1.0;
+        parity += 1.0;
+        depth += 1.0;
+      } else {
+        opInv[i] = 0.0;
+        break;
+      }
+    }
+
+    // ---- Replay the word backwards on 0 → this tile's centre in tiling space ----
+    vec2 ctr = vec2(0.0);
+    for (int j = 0; j < MAX_FOLDS; j++) {
+      int i = nOps - 1 - j;
+      if (i < 0) break;
+      if (opInv[i] > 0.5) {
+        vec2 dz = ctr - c;
+        ctr = c + dz * (r2 / max(dot(dz, dz), 1e-12));
+      }
+      vec2 base = opMir[i] > 0.5 ? vec2(ctr.x, -ctr.y) : ctr;
+      ctr = cmul(base, cexpi(opAng[i]));
+    }
+    float rhoTile = 2.0 * atanh1(length(ctr));
+    float angTile = atan(ctr.y, ctr.x);
+
+    // ---- Distances inside the fundamental triangle (folded units) ----
+    float dEdge = abs(length(z - c) - uR);                         // p-gon edge (geodesic)
+    float dApothem = abs(z.y);                                     // centre → edge midpoint
+    float dRadius = abs(dot(z, vec2(-sin(halfA), cos(halfA))));    // centre → vertex
+    float cosH = cos(halfA);
+    float tV = uD * cosH - sqrt(max(0.0, uD * uD * cosH * cosH - 1.0));
+    vec2 vtx = tV * cexpi(halfA);                                  // q-valent vertex
+    float dVertex = length(z - vtx);
+    float rhoIn = 2.0 * atanh1(length(z));                         // distance to tile centre
+
+    float px = max(scale, 1e-6);
+    float edgePx = dEdge / px;
+
+    // ---- Stained-glass tile colouring ----
+    // Each tile's hue is a function of where its centre sits in H², so a
+    // p-gon keeps its colour as the Möbius flow carries it toward the rim.
+    float hue = fract(0.13 * rhoTile + angTile / (2.0 * PI) + uTime * 0.01);
+    vec3 tileCol = themeRamp(0.04 + 0.92 * hue, uTheme);
+    float tri = mod(parity, 2.0);
+    float facet = mix(0.085, 0.16, tri);                           // kaleidoscopic Schwarz triangles
+    float dome = 0.55 + 0.65 * exp(-rhoIn * 3.2);                  // softly lit tile centre
+    vec3 col = obsidian + tileCol * facet * dome;
+    col += tileCol * exp(-max(dEdge * 34.0, edgePx / 16.0)) * 0.16; // stained-glass inner rim
+
+    // Faint barycentric mirror lines (the reflection group's other generators)
+    float hairW = 0.0018 / px;
+    float mirrorLine = (1.0 - smoothstep(hairW, hairW + 1.0, dApothem / px)) * 0.10
+                     + (1.0 - smoothstep(hairW, hairW + 1.0, dRadius / px)) * 0.07;
+    col += tileCol * mirrorLine;
+
+    // Luminous geodesic edges — constant hyperbolic width, so they thin toward ∂𝔻
+    float edgeW = min(0.0042 / px, 2.2);                           // capped where tiles are huge
+    float core = 1.0 - smoothstep(edgeW, edgeW + 1.0, edgePx);
+    float glow = exp(-max(dEdge * 90.0, edgePx / 6.0));
+    vec3 edgeCol = mix(themeRamp(0.62, uTheme), vec3(1.0), 0.22);
+
+    // Expanding hyperbolic circle: its circumference grows like sinh(ρ)
+    float wave = exp(-pow((rhoView - uWaveR) * 2.6, 2.0)) * uWaveAmp;
+    vec3 gold = vec3(1.0, 0.84, 0.42);
+    col += edgeCol * (core * 0.72 + glow * 0.2) * (1.0 + uPulse * 0.5);
+    col += gold * wave * (core * 0.9 + 0.07);
+
+    // Vertices where q tiles meet, and tile centres
+    col += themeRamp(0.9, uTheme) * exp(-max(dVertex * 90.0, dVertex / px / 5.0)) * 0.55;
+    col += tileCol * exp(-max(rhoIn * 26.0, length(z) / px / 7.0)) * 0.45;
+
+    // Anti-moiré: tiles smaller than a few pixels melt into their average glow
+    float tiny = smoothstep(0.03, 0.2, px);
+    vec3 avg = obsidian + tileCol * 0.12 + edgeCol * 0.1;
+    col = mix(col, avg, tiny);
+
+    // Ideal boundary rim inside the disk
+    col += rimCol * exp(-rimPx / 1.6) * 0.6;
 
     gl_FragColor = vec4(col, 1.0);
   }

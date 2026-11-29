@@ -26,17 +26,31 @@ import {
   stepThreeBodyVerlet,
   type BodyState,
 } from '../math/quantumAndPhysics';
+import {
+  clampHyperbolicPQ,
+  HH_ESCAPE_ENERGY,
+  hhSectionBoundary,
+  hhSectionYRange,
+  pqGeometry,
+  seedHenonHeilesOrbits,
+  stepHenonHeiles,
+  type HHState,
+  type PQGeometry,
+} from '../math/poincare';
 import type { ColorTheme, FormulaMode, SimulatorParams, TelemetrySnapshot, ZeroEvent } from '../types';
+import { drawHudMath, preloadHudMathFonts } from './hudMath';
 import {
   BLACKHOLE_FRAG,
   FRACTAL_FRAG,
   FULLSCREEN_VERT,
   PARTICLE_FRAG,
   PARTICLE_VERT,
+  POINCARE_FRAG,
   THEME_BG_HEX,
   THEME_INDEX,
   TURING_RENDER_FRAG,
   TURING_SIM_FRAG,
+  themeRampRGB,
 } from './shaders';
 
 interface ZetaPoint {
@@ -140,6 +154,11 @@ const ORBITAL_COUNT = 32000;
 const TURING_RES = 512;
 const TB_TRAIL_LEN = 720;
 const CUSTOM_SEGMENTS = 1800;
+const MAX_HH_ORBITS = 48;
+const HH_TRAIL_LEN = 96;
+const MAX_HH_POINTS = 90000;
+const HH_SCALE = 4.4;
+const HH_Y_CENTER = 0.18;
 const MAX_RIPPLE_RINGS = 18;
 const RIPPLE_SEGMENTS = 64;
 
@@ -164,6 +183,8 @@ export class MathScene {
   private fractalMat!: THREE.ShaderMaterial;
   private blackHoleScene = new THREE.Scene();
   private blackHoleMat!: THREE.ShaderMaterial;
+  private poincareScene = new THREE.Scene();
+  private poincareMat!: THREE.ShaderMaterial;
   private turingSimScene = new THREE.Scene();
   private turingDisplayScene = new THREE.Scene();
   private turingSimMat!: THREE.ShaderMaterial;
@@ -209,6 +230,7 @@ export class MathScene {
   private orbitalGroup = new THREE.Group();
   private threeBodyGroup = new THREE.Group();
   private customGroup = new THREE.Group();
+  private hhGroup = new THREE.Group();
   private rippleGroup = new THREE.Group();
 
   // 1. Zeta buffers
@@ -336,6 +358,37 @@ export class MathScene {
   private bhLastPtrX = 0;
   private bhLastPtrY = 0;
 
+  // 18. Poincaré disk {p,q} tiling state
+  private pcGeom: PQGeometry = pqGeometry(7, 3);
+  private pcUserA = new THREE.Vector2(0, 0);
+  private pcFlowT = 0;
+  private pcRot = 0;
+  private pcWaveR = 0;
+  private pcWaveAmp = 0;
+  private pcWaveClock = 0;
+  private pcWaves = 0;
+  private pcDragActive = false;
+  private pcLastPtrX = 0;
+  private pcLastPtrY = 0;
+
+  // 19. Poincaré section (Hénon–Heiles) state
+  private hhOrbits: HHState[] = [];
+  private hhTrails: Float32Array[] = [];
+  private hhTrailHead: number[] = [];
+  private hhTrailCount: number[] = [];
+  private hhTime = 0;
+  private hhPointCount = 0;
+  private hhPointCursor = 0;
+  private hhLastNote = 0;
+  private hhPointGeo!: THREE.BufferGeometry;
+  private hhHeadGeo!: THREE.BufferGeometry;
+  private hhTrailGeo!: THREE.BufferGeometry;
+  private hhBoundaryGeo!: THREE.BufferGeometry;
+  private hhWellGeo!: THREE.BufferGeometry;
+  private hhSheetMesh: THREE.Mesh | null = null;
+  private hhTrailLine!: THREE.LineSegments;
+  private hhHeadPoints!: THREE.Points;
+
   // 17. Custom Parametric Sandbox buffers
   private customLineGeo!: THREE.BufferGeometry;
   private customGlowGeo!: THREE.BufferGeometry;
@@ -397,7 +450,7 @@ export class MathScene {
       this.isUserDragging = false;
     });
 
-    // Build all 17 mathematical worlds
+    // Build all 19 mathematical worlds
     this.buildStarfield();
     this.buildZetaScene();
     this.buildEulerScene();
@@ -415,6 +468,8 @@ export class MathScene {
     this.buildTuringScene();
     this.buildThreeBodyScene();
     this.buildBlackHoleScene();
+    this.buildPoincareScene();
+    this.buildHenonHeilesScene();
     this.buildCustomScene();
     this.buildRipplePool();
 
@@ -433,8 +488,10 @@ export class MathScene {
       this.orbitalGroup,
       this.threeBodyGroup,
       this.customGroup,
+      this.hhGroup,
       this.rippleGroup
     );
+    preloadHudMathFonts();
 
     // HDR Bloom Postprocessing Pipeline (CopyShader final pass preserves exact sRGB #0B0F19 without double-gamma)
     this.composer = new EffectComposer(this.renderer);
@@ -492,6 +549,7 @@ export class MathScene {
     }
     if (this.fractalMat) this.fractalMat.uniforms.uTheme.value = idx;
     if (this.blackHoleMat) this.blackHoleMat.uniforms.uTheme.value = idx;
+    if (this.poincareMat) this.poincareMat.uniforms.uTheme.value = idx;
     if (this.turingRenderMat) this.turingRenderMat.uniforms.uTheme.value = idx;
   }
 
@@ -603,6 +661,23 @@ export class MathScene {
     if (next.customX !== undefined || next.customY !== undefined || next.customZ !== undefined) {
       this.recompileCustom();
     }
+    if (next.poincareP !== undefined || next.poincareQ !== undefined) {
+      const [pp, qq] = clampHyperbolicPQ(this.params.poincareP, this.params.poincareQ);
+      this.params.poincareP = pp;
+      this.params.poincareQ = qq;
+      this.pcGeom = pqGeometry(pp, qq);
+      this.pcWaveClock = 99; // launch a fresh hyperbolic circle immediately
+      this.audio.triggerNote(Math.min(0.92, 0.18 + (pp + qq) * 0.04), 0.7, 0, true);
+    }
+    if (next.poincareModel !== undefined && next.poincareModel !== prev.poincareModel) {
+      this.pcUserA.set(0, 0);
+    }
+    if (
+      (next.hhEnergy !== undefined && next.hhEnergy !== prev.hhEnergy) ||
+      (next.hhOrbits !== undefined && next.hhOrbits !== prev.hhOrbits)
+    ) {
+      this.resetPoincareSection();
+    }
   }
 
   public setMode(mode: FormulaMode): void {
@@ -621,9 +696,11 @@ export class MathScene {
     this.orbitalGroup.visible = mode === 'orbital';
     this.threeBodyGroup.visible = mode === 'threebody';
     this.customGroup.visible = mode === 'custom';
+    this.hhGroup.visible = mode === 'poincaresection';
 
     // Disable 3D OrbitControls on fullscreen 2D/raymarching/paint shader modes
-    this.controls.enabled = mode !== 'fractal' && mode !== 'turing' && mode !== 'blackhole';
+    this.controls.enabled =
+      mode !== 'fractal' && mode !== 'turing' && mode !== 'blackhole' && mode !== 'poincare';
     this.ripples = [];
 
     if (mode === 'euler') {
@@ -657,6 +734,10 @@ export class MathScene {
       return;
     }
     if (this.mode === 'turing') return;
+    if (this.mode === 'poincare') {
+      this.pcUserA.set(0, 0);
+      return;
+    }
 
     if (this.mode === 'zeta') {
       const has3D = this.params.zetaDepth3D > 0.04;
@@ -703,6 +784,9 @@ export class MathScene {
     } else if (this.mode === 'custom') {
       this.controls.target.set(0, 0, 0);
       this.camera.position.set(4.6, 3.1, 6.8);
+    } else if (this.mode === 'poincaresection') {
+      this.controls.target.set(0, 0, 0);
+      this.camera.position.set(1.3, 0.75, 7.1);
     }
     this.controls.update();
   }
@@ -810,6 +894,96 @@ export class MathScene {
         this.tbTrails[i].push([(b.x - comX) * S, (b.y - comY) * S, (b.z - comZ) * S]);
       }
     }
+  }
+
+  /** Re-seeds all Hénon–Heiles orbits on Σ and pre-integrates a first portrait. */
+  public resetPoincareSection(): void {
+    if (!this.hhPointGeo) return;
+    const E = Math.max(0.01, Math.min(HH_ESCAPE_ENERGY - 0.0008, this.params.hhEnergy));
+    const N = Math.max(4, Math.min(MAX_HH_ORBITS, Math.round(this.params.hhOrbits)));
+    this.hhOrbits = seedHenonHeilesOrbits(E, N);
+    this.hhTrails = [];
+    this.hhTrailHead = [];
+    this.hhTrailCount = [];
+    for (let i = 0; i < N; i++) {
+      this.hhTrails.push(new Float32Array(HH_TRAIL_LEN * 3));
+      this.hhTrailHead.push(0);
+      this.hhTrailCount.push(0);
+    }
+    this.hhPointCount = 0;
+    this.hhPointCursor = 0;
+    this.hhTime = 0;
+    this.hhPointGeo.setDrawRange(0, 0);
+
+    // Σ boundary: y² + p_y² − 2y³/3 = 2E  (pₓ = 0)
+    const bnd = hhSectionBoundary(E, 180);
+    const bArr = this.hhBoundaryGeo.attributes.position.array as Float32Array;
+    bArr.fill(0);
+    for (let i = 0; i < bnd.length && i < 2 * 181; i++) {
+      bArr[i * 3] = (bnd[i][0] - HH_Y_CENTER) * HH_SCALE;
+      bArr[i * 3 + 1] = bnd[i][1] * HH_SCALE;
+      bArr[i * 3 + 2] = 0;
+    }
+    this.hhBoundaryGeo.setDrawRange(0, Math.min(bnd.length, 2 * 181));
+    this.hhBoundaryGeo.attributes.position.needsUpdate = true;
+    this.hhBoundaryGeo.computeBoundingSphere();
+
+    // Translucent Σ sheet
+    if (this.hhSheetMesh) {
+      this.hhGroup.remove(this.hhSheetMesh);
+      this.hhSheetMesh.geometry.dispose();
+      (this.hhSheetMesh.material as THREE.Material).dispose();
+    }
+    const shape = new THREE.Shape(
+      bnd.map(([y, py]) => new THREE.Vector2((y - HH_Y_CENTER) * HH_SCALE, py * HH_SCALE))
+    );
+    this.hhSheetMesh = new THREE.Mesh(
+      new THREE.ShapeGeometry(shape, 1),
+      new THREE.MeshBasicMaterial({
+        color: 0x1d6f9a,
+        transparent: true,
+        opacity: 0.11,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    this.hhGroup.add(this.hhSheetMesh);
+
+    // Equipotential V(x, y) = E, drawn in the p_y = 0 slice (scene XZ-plane)
+    const wArr = this.hhWellGeo.attributes.position.array as Float32Array;
+    const V = (x: number, y: number) => 0.5 * (x * x + y * y) + x * x * y - (y * y * y) / 3;
+    for (let k = 0; k < 240; k++) {
+      const phi = (k / 240) * Math.PI * 2;
+      const cx = Math.cos(phi);
+      const cy = Math.sin(phi);
+      // march to the first crossing (the bounded component), then bisect
+      let lo = 0;
+      let hi = 0;
+      while (hi < 1.25 && V(hi * cx, hi * cy) < E) {
+        lo = hi;
+        hi += 0.01;
+      }
+      for (let it = 0; it < 30; it++) {
+        const mid = 0.5 * (lo + hi);
+        if (V(mid * cx, mid * cy) < E) lo = mid;
+        else hi = mid;
+      }
+      wArr[k * 3] = (lo * cy - HH_Y_CENTER) * HH_SCALE;
+      wArr[k * 3 + 1] = 0;
+      wArr[k * 3 + 2] = lo * cx * HH_SCALE;
+    }
+    this.hhWellGeo.attributes.position.needsUpdate = true;
+    this.hhWellGeo.computeBoundingSphere();
+
+    // Pre-integrate so islands and the chaotic sea are already visible on frame 1
+    this.integrateHenonHeiles(700, false);
+  }
+
+  public clearPoincareSection(): void {
+    this.hhPointCount = 0;
+    this.hhPointCursor = 0;
+    if (this.hhPointGeo) this.hhPointGeo.setDrawRange(0, 0);
   }
 
   public recompileCustom(): void {
@@ -1526,6 +1700,101 @@ export class MathScene {
     this.blackHoleScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.blackHoleMat));
   }
 
+  private buildPoincareScene(): void {
+    this.poincareMat = new THREE.ShaderMaterial({
+      vertexShader: FULLSCREEN_VERT,
+      fragmentShader: POINCARE_FRAG,
+      uniforms: {
+        uResolution: { value: new THREE.Vector2(1, 1) },
+        uTime: { value: 0 },
+        uP: { value: 7 },
+        uD: { value: this.pcGeom.d },
+        uR: { value: this.pcGeom.r },
+        uA: { value: new THREE.Vector2(0, 0) },
+        uRot: { value: 0 },
+        uModel: { value: 0 },
+        uWaveR: { value: 0 },
+        uWaveAmp: { value: 0 },
+        uPulse: { value: 0 },
+        uTheme: { value: 0 },
+      },
+      depthTest: false,
+      depthWrite: false,
+    });
+    this.poincareScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.poincareMat));
+    const [pp, qq] = clampHyperbolicPQ(this.params.poincareP, this.params.poincareQ);
+    this.pcGeom = pqGeometry(pp, qq);
+  }
+
+  private buildHenonHeilesScene(): void {
+    const axes = createAxisLines(2.4, true);
+    (axes.material as THREE.LineBasicMaterial).opacity = 0.16;
+    axes.position.x = -HH_Y_CENTER * HH_SCALE; // axes cross at (y, p_y, x) = (0, 0, 0)
+    this.hhGroup.add(axes);
+
+    // Accumulated first-return points on Σ (ring buffer)
+    this.hhPointGeo = new THREE.BufferGeometry();
+    const pPos = new THREE.BufferAttribute(new Float32Array(MAX_HH_POINTS * 3), 3);
+    pPos.setUsage(THREE.DynamicDrawUsage);
+    const pHeat = new THREE.BufferAttribute(new Float32Array(MAX_HH_POINTS), 1);
+    pHeat.setUsage(THREE.DynamicDrawUsage);
+    this.hhPointGeo.setAttribute('position', pPos);
+    this.hhPointGeo.setAttribute('aHeat', pHeat);
+    this.hhPointGeo.setDrawRange(0, 0);
+    this.hhGroup.add(new THREE.Points(this.hhPointGeo, createParticleMaterial(19.0, 0.95, 0)));
+
+    // Live phase-space trajectories (x, y, p_y) fading behind each orbit
+    this.hhTrailGeo = new THREE.BufferGeometry();
+    const segVerts = MAX_HH_ORBITS * (HH_TRAIL_LEN - 1) * 2;
+    const tPos = new THREE.BufferAttribute(new Float32Array(segVerts * 3), 3);
+    tPos.setUsage(THREE.DynamicDrawUsage);
+    const tCol = new THREE.BufferAttribute(new Float32Array(segVerts * 3), 3);
+    tCol.setUsage(THREE.DynamicDrawUsage);
+    this.hhTrailGeo.setAttribute('position', tPos);
+    this.hhTrailGeo.setAttribute('color', tCol);
+    this.hhTrailGeo.setDrawRange(0, 0);
+    this.hhTrailLine = new THREE.LineSegments(
+      this.hhTrailGeo,
+      new THREE.LineBasicMaterial({
+        vertexColors: true,
+        transparent: true,
+        opacity: 0.5,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    this.hhGroup.add(this.hhTrailLine);
+
+    this.hhHeadGeo = new THREE.BufferGeometry();
+    this.hhHeadGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAX_HH_ORBITS * 3), 3));
+    this.hhHeadGeo.setAttribute('aHeat', new THREE.BufferAttribute(new Float32Array(MAX_HH_ORBITS), 1));
+    this.hhHeadPoints = new THREE.Points(this.hhHeadGeo, createParticleMaterial(46.0, 0.8, 0));
+    this.hhGroup.add(this.hhHeadPoints);
+
+    // Zero-velocity boundary of Σ and the equipotential V(x, y) = E of the well
+    const mkLoop = (n: number, color: number, opacity: number) => {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+      this.hhGroup.add(
+        new THREE.LineLoop(
+          geo,
+          new THREE.LineBasicMaterial({
+            color,
+            transparent: true,
+            opacity,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          })
+        )
+      );
+      return geo;
+    };
+    this.hhBoundaryGeo = mkLoop(2 * 181, 0xe6f1ff, 0.75);
+    this.hhWellGeo = mkLoop(240, 0x7c5cff, 0.32);
+
+    this.resetPoincareSection();
+  }
+
   private buildCustomScene(): void {
     this.customGroup.add(createAxisLines(3.6, true));
     this.customLineGeo = new THREE.BufferGeometry();
@@ -1635,7 +1904,7 @@ export class MathScene {
             const zt = KNOWN_RIEMANN_ZEROS[k];
             const zPos = (zt - this.zetaT) * zetaDepth3D * 0.22;
             this.ripples.push(
-              { x: 0, y: 0, z: zPos, r: 0.05, maxR: 3.4, alpha: 1, speed: 2.15, color: [0, 0.95, 1], heat: 0.58, plane: 'xy', label: `Zero #${k + 1} · t=${zt.toFixed(3)}` },
+              { x: 0, y: 0, z: zPos, r: 0.05, maxR: 3.4, alpha: 1, speed: 2.15, color: [0, 0.95, 1], heat: 0.58, plane: 'xy', label: `ζ(½ + ${zt.toFixed(3)}i) = 0` },
               { x: 0, y: 0, z: zPos, r: 0.02, maxR: 2.5, alpha: 0.95, speed: 1.42, color: [1, 0.16, 0.52], heat: 0.85, plane: 'xy' },
               { x: 0, y: 0, z: zPos, r: 0.01, maxR: 1.5, alpha: 0.9, speed: 0.9, color: [1, 0.92, 0.98], heat: 0.96, plane: 'xy' }
             );
@@ -1725,17 +1994,14 @@ export class MathScene {
       this.hudCtx.beginPath();
       this.hudCtx.arc(o2.x, o2.y, 7, 0, Math.PI * 2);
       this.hudCtx.stroke();
-      this.hudCtx.fillStyle = 'rgba(226, 244, 255, 0.82)';
-      this.hudCtx.font = '11px ui-monospace, SFMono-Regular, monospace';
-      this.hudCtx.fillText('(0, 0) Zero', o2.x + 12, o2.y - 8);
       this.hudCtx.restore();
+      drawHudMath(this.hudCtx, 'ζ(ρ) = 0', o2.x + 12, o2.y - 9, { size: 13, color: 'rgba(226, 244, 255, 0.86)' });
     }
     const reP = this.project(3.3, 0, 0);
     const imP = this.project(0, 3.1, 0);
-    this.hudCtx.fillStyle = 'rgba(148, 198, 224, 0.65)';
-    this.hudCtx.font = '11px ui-monospace, monospace';
-    if (reP) this.hudCtx.fillText('Re ζ(s)', reP.x - 24, reP.y + 16);
-    if (imP) this.hudCtx.fillText('Im ζ(s)', imP.x + 8, imP.y + 4);
+    const axisLbl = { size: 13, color: 'rgba(168, 210, 234, 0.72)' };
+    if (reP) drawHudMath(this.hudCtx, 'Re ζ(s)', reP.x - 24, reP.y + 18, axisLbl);
+    if (imP) drawHudMath(this.hudCtx, 'Im ζ(s)', imP.x + 8, imP.y + 4, axisLbl);
 
     const sign = curIm >= 0 ? '+' : '−';
     return {
@@ -1924,10 +2190,12 @@ export class MathScene {
         }
 
         if (cur.k <= 6 && segLen > 34) {
-          this.hudCtx.fillStyle = 'rgba(226, 244, 255, 0.85)';
-          this.hudCtx.font = '11px ui-monospace, monospace';
-          const lbl = cur.k === 0 ? '+1' : `n=${cur.k} (90°×${cur.k})`;
-          this.hudCtx.fillText(lbl, (p1.x + p2.x) * 0.5 + 8, (p1.y + p2.y) * 0.5 - 6);
+          // k-th Taylor term (ix)^k/k!: each factor i turns the arm by 90°
+          const lbl = cur.k === 0 ? '1' : cur.k === 1 ? 'ix' : `(ix)^{${cur.k}}/${cur.k}!`;
+          drawHudMath(this.hudCtx, lbl, (p1.x + p2.x) * 0.5 + 8, (p1.y + p2.y) * 0.5 - 6, {
+            size: 13,
+            color: 'rgba(226, 244, 255, 0.88)',
+          });
         }
       }
     }
@@ -1939,13 +2207,13 @@ export class MathScene {
       this.hudCtx.beginPath();
       this.hudCtx.arc(tgt2D.x, tgt2D.y, 8, 0, Math.PI * 2);
       this.hudCtx.stroke();
-      this.hudCtx.fillStyle = '#FF7EB6';
-      this.hudCtx.font = '600 12px ui-monospace, monospace';
       const isPi = Math.abs(eulerX - Math.PI) < 0.02;
-      this.hudCtx.fillText(
-        isPi ? '(-1, 0) = e^{iπ}' : `e^{ix} (${targetX.toFixed(2)}, ${targetY.toFixed(2)})`,
-        tgt2D.x - 108,
-        tgt2D.y + 22
+      drawHudMath(
+        this.hudCtx,
+        isPi ? 'e^{iπ} = −1' : `e^{ix} = ${targetX.toFixed(2)} ${targetY >= 0 ? '+' : '−'} ${Math.abs(targetY).toFixed(2)}i`,
+        tgt2D.x,
+        tgt2D.y + 26,
+        { size: 15, color: '#FF8FC0', align: 'center', glow: 'rgba(255, 42, 133, 0.55)' }
       );
     }
     this.hudCtx.restore();
@@ -3094,6 +3362,295 @@ export class MathScene {
     };
   }
 
+  // --- 18. POINCARÉ DISK · HYPERBOLIC {p,q} TILING ---
+  private stepPoincare(dt: number): { status: string; formula: string } {
+    const { paused, speed, poincareP, poincareQ, poincareModel, poincareFlow } = this.params;
+    const g = this.pcGeom;
+
+    if (!paused) {
+      if (poincareFlow && !this.pcDragActive) this.pcFlowT += dt * speed;
+      this.pcWaveClock += dt * speed;
+      if (this.pcWaveClock > 4.6) {
+        // Emit a new hyperbolic circle from the viewer's centre
+        this.pcWaveClock = 0;
+        this.pcWaveR = 0;
+        this.pcWaveAmp = 1;
+        this.pcWaves++;
+        const pitch = Math.min(0.9, 0.16 + ((this.pcWaves * poincareP) % 7) * 0.1);
+        this.audio.triggerNote(pitch, 0.62, 0, this.pcWaves % 3 === 0);
+      }
+      // Constant hyperbolic speed: the ring appears to stall as it nears ∂𝔻
+      this.pcWaveR += dt * speed * 1.3;
+      this.pcWaveAmp = Math.max(0, this.pcWaveAmp - dt * speed * 0.17);
+    }
+
+    // Möbius flow: a Lissajous drift of the translation parameter + slow elliptic rotation
+    const t = this.pcFlowT;
+    let ax = this.pcUserA.x + 0.36 * Math.sin(0.23 * t);
+    let ay = this.pcUserA.y + 0.28 * Math.sin(0.17 * t + 1.1);
+    const am = Math.hypot(ax, ay);
+    if (am > 0.9) {
+      ax *= 0.9 / am;
+      ay *= 0.9 / am;
+    }
+    this.pcRot = 0.05 * t;
+
+    const u = this.poincareMat.uniforms;
+    u.uResolution.value.set(this.width, this.height);
+    u.uTime.value = this.elapsed;
+    u.uP.value = poincareP;
+    u.uD.value = g.d;
+    u.uR.value = g.r;
+    u.uA.value.set(ax, ay);
+    u.uRot.value = this.pcRot;
+    u.uModel.value = poincareModel === 'halfplane' ? 1 : 0;
+    u.uWaveR.value = this.pcWaveR;
+    u.uWaveAmp.value = this.pcWaveAmp;
+    u.uPulse.value = this.micPulse;
+
+    this.audio.modulate(Math.min(1, 0.25 + Math.hypot(ax, ay) * 0.7), Math.min(1, g.areaOverPi * 0.6 + 0.2));
+
+    // ---- Typeset HUD annotations ----
+    const ctx = this.hudCtx;
+    const W = this.width;
+    const H = this.height;
+    const aspect = W / Math.max(1, H);
+    const toScreen = (px: number, py: number) => ({
+      x: (px / (2 * aspect) + 0.5) * W,
+      y: (1 - (py * 0.5 + 0.5)) * H,
+    });
+    const rho = this.pcWaveR;
+    const circ = 2 * Math.PI * Math.sinh(rho);
+    if (poincareModel === 'disk') {
+      const rimPt = toScreen(0.93 * Math.cos(-0.95), 0.93 * Math.sin(-0.95));
+      drawHudMath(ctx, '∂𝔻 : ρ → ∞', rimPt.x + 14, rimPt.y + 14, {
+        size: 15,
+        color: 'rgba(226, 244, 255, 0.8)',
+      });
+      if (this.pcWaveAmp > 0.12) {
+        const rr = Math.tanh(rho / 2) * 0.93;
+        const pt = toScreen(rr * Math.cos(0.6), rr * Math.sin(0.6));
+        drawHudMath(ctx, `L = 2π sinh ρ = ${circ.toFixed(1)}`, pt.x + 10, pt.y - 6, {
+          size: 13,
+          color: '#FDE68A',
+          alpha: Math.min(1, this.pcWaveAmp * 1.6),
+          glow: 'rgba(250, 204, 21, 0.55)',
+        });
+      }
+    } else {
+      const k = 1.35;
+      const base = toScreen(-aspect * 0.92, -0.9);
+      drawHudMath(ctx, '∂ℍ = ℝ ∪ {∞}', base.x + 8, base.y - 10, {
+        size: 14,
+        color: 'rgba(226, 244, 255, 0.78)',
+      });
+      if (this.pcWaveAmp > 0.12) {
+        // Hyperbolic circle about i: Euclidean centre i·cosh ρ, radius sinh ρ
+        const wx = Math.sinh(rho);
+        const wy = Math.cosh(rho);
+        const pt = toScreen(wx / k, wy / k - 0.9);
+        drawHudMath(ctx, `L = 2π sinh ρ = ${circ.toFixed(1)}`, pt.x + 10, pt.y, {
+          size: 13,
+          color: '#FDE68A',
+          alpha: Math.min(1, this.pcWaveAmp * 1.6),
+          glow: 'rgba(250, 204, 21, 0.55)',
+        });
+      }
+    }
+
+    const ko = this.lang === 'ko';
+    const sym = `{${poincareP},${poincareQ}}`;
+    const modelName = poincareModel === 'disk' ? (ko ? '푸앵카레 원판' : 'Poincaré Disk') : ko ? '상반평면' : 'Half-Plane';
+    return {
+      status: ko
+        ? `${sym} ${modelName} · 타일 넓이 ${g.areaOverPi.toFixed(3)}π · 원 둘레 ${circ.toFixed(1)}`
+        : `${sym} ${modelName} · Tile area ${g.areaOverPi.toFixed(3)}π · Circle L = ${circ.toFixed(1)}`,
+      formula: `∠ = 2π/q = ${g.interiorDeg.toFixed(1)}°  |  A = (p−2)π − 2πp/q = ${g.areaOverPi.toFixed(3)}π  |  d(c₀,c₁) = ${g.centreSpacing.toFixed(4)}`,
+    };
+  }
+
+  private hhToScene(y: number, py: number, x: number, out: Float32Array, o: number): void {
+    out[o] = (y - HH_Y_CENTER) * HH_SCALE;
+    out[o + 1] = py * HH_SCALE;
+    out[o + 2] = x * HH_SCALE;
+  }
+
+  /** Advances every Hénon–Heiles orbit by `timeUnits`, depositing Σ-crossings. */
+  private integrateHenonHeiles(timeUnits: number, live: boolean): number {
+    const h = 0.02;
+    const steps = Math.max(1, Math.round(timeUnits / h));
+    const N = this.hhOrbits.length;
+    const posAttr = this.hhPointGeo.attributes.position as THREE.BufferAttribute;
+    const heatAttr = this.hhPointGeo.attributes.aHeat as THREE.BufferAttribute;
+    const pos = posAttr.array as Float32Array;
+    const heat = heatAttr.array as Float32Array;
+    const E = this.params.hhEnergy;
+    let deposited = 0;
+    let firstIdx = this.hhPointCursor;
+    let wrapped = false;
+
+    for (let i = 0; i < N; i++) {
+      const s = this.hhOrbits[i];
+      const orbitHeat = 0.1 + (0.86 * i) / Math.max(1, N - 1);
+      const trail = this.hhTrails[i];
+      for (let k = 0; k < steps; k++) {
+        const x0 = s.x;
+        const y0 = s.y;
+        const py0 = s.py;
+        stepHenonHeiles(s, h);
+
+        if (!Number.isFinite(s.x) || Math.abs(s.x) > 3 || Math.abs(s.y) > 3) {
+          // Numerical escape guard: relaunch from a fresh point on Σ
+          const fresh = seedHenonHeilesOrbits(E, 1 + ((i * 7 + k) % 23))[0];
+          Object.assign(s, fresh);
+          this.hhTrailCount[i] = 0;
+          continue;
+        }
+
+        if (x0 < 0 && s.x >= 0) {
+          // Linear interpolation onto x = 0 (crossing with pₓ > 0)
+          const f = -x0 / (s.x - x0);
+          const yc = y0 + (s.y - y0) * f;
+          const pyc = py0 + (s.py - py0) * f;
+          const idx = this.hhPointCursor;
+          this.hhToScene(yc, pyc, 0, pos, idx * 3);
+          heat[idx] = orbitHeat;
+          this.hhPointCursor = (idx + 1) % MAX_HH_POINTS;
+          if (this.hhPointCursor === 0) wrapped = true;
+          this.hhPointCount = Math.min(MAX_HH_POINTS, this.hhPointCount + 1);
+          deposited++;
+
+          if (live && this.elapsed - this.hhLastNote > 0.11) {
+            this.hhLastNote = this.elapsed;
+            const [ylo, yhi] = hhSectionYRange(E);
+            const pan = ((yc - ylo) / Math.max(1e-6, yhi - ylo)) * 2 - 1;
+            this.audio.triggerNote(Math.min(0.95, Math.max(0.05, 0.5 + pyc * 0.9)), 0.42, pan * 0.7, false);
+          }
+        }
+
+        if (k % 2 === 0) {
+          const head = this.hhTrailHead[i];
+          this.hhToScene(s.y, s.py, s.x, trail, head * 3);
+          this.hhTrailHead[i] = (head + 1) % HH_TRAIL_LEN;
+          this.hhTrailCount[i] = Math.min(HH_TRAIL_LEN, this.hhTrailCount[i] + 1);
+        }
+      }
+    }
+
+    if (deposited > 0) {
+      posAttr.clearUpdateRanges();
+      heatAttr.clearUpdateRanges();
+      if (wrapped || deposited >= MAX_HH_POINTS || this.hhPointCursor < firstIdx) {
+        firstIdx = 0;
+        posAttr.addUpdateRange(0, MAX_HH_POINTS * 3);
+        heatAttr.addUpdateRange(0, MAX_HH_POINTS);
+      } else {
+        posAttr.addUpdateRange(firstIdx * 3, (this.hhPointCursor - firstIdx) * 3);
+        heatAttr.addUpdateRange(firstIdx, this.hhPointCursor - firstIdx);
+      }
+      posAttr.needsUpdate = true;
+      heatAttr.needsUpdate = true;
+      this.hhPointGeo.setDrawRange(0, this.hhPointCount);
+    }
+    this.hhTime += steps * h;
+    return deposited;
+  }
+
+  // --- 19. POINCARÉ SECTION · HÉNON–HEILES ---
+  private stepPoincareSection(dt: number): { status: string; formula: string } {
+    const { paused, speed, hhEnergy, hhTrails, hhAutoOrbit, theme } = this.params;
+    const N = this.hhOrbits.length;
+
+    let deposited = 0;
+    if (!paused) {
+      deposited = this.integrateHenonHeiles(Math.min(0.05, dt) * 20 * speed, true);
+      if (hhAutoOrbit && !this.isUserDragging) {
+        // gentle pendulum sway keeps Σ readable while revealing the 3D flow
+        const offset = this.camera.position.clone().sub(this.controls.target);
+        offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), dt * 0.16 * speed * Math.cos(this.elapsed * 0.12));
+        this.camera.position.copy(this.controls.target).add(offset);
+      }
+    }
+    this.audio.modulate(Math.min(1, deposited / 8 + 0.15), Math.min(1, hhEnergy / HH_ESCAPE_ENERGY));
+
+    // Fading trajectory ribbons
+    this.hhTrailLine.visible = hhTrails;
+    this.hhHeadPoints.visible = hhTrails;
+    if (hhTrails) {
+      const tPos = this.hhTrailGeo.attributes.position.array as Float32Array;
+      const tCol = this.hhTrailGeo.attributes.color.array as Float32Array;
+      const hPos = this.hhHeadGeo.attributes.position.array as Float32Array;
+      const hHeat = this.hhHeadGeo.attributes.aHeat.array as Float32Array;
+      let v = 0;
+      for (let i = 0; i < N; i++) {
+        const tr = this.hhTrails[i];
+        const cnt = this.hhTrailCount[i];
+        const head = this.hhTrailHead[i];
+        const heatI = 0.1 + (0.86 * i) / Math.max(1, N - 1);
+        const [cr, cg, cb] = themeRampRGB(heatI, theme);
+        const start = (head - cnt + HH_TRAIL_LEN) % HH_TRAIL_LEN;
+        for (let k = 0; k < cnt - 1; k++) {
+          const a = (start + k) % HH_TRAIL_LEN;
+          const b = (start + k + 1) % HH_TRAIL_LEN;
+          const fa = Math.pow(k / cnt, 1.6) * 0.85;
+          const fb = Math.pow((k + 1) / cnt, 1.6) * 0.85;
+          tPos[v * 3] = tr[a * 3];
+          tPos[v * 3 + 1] = tr[a * 3 + 1];
+          tPos[v * 3 + 2] = tr[a * 3 + 2];
+          tCol[v * 3] = cr * fa;
+          tCol[v * 3 + 1] = cg * fa;
+          tCol[v * 3 + 2] = cb * fa;
+          v++;
+          tPos[v * 3] = tr[b * 3];
+          tPos[v * 3 + 1] = tr[b * 3 + 1];
+          tPos[v * 3 + 2] = tr[b * 3 + 2];
+          tCol[v * 3] = cr * fb;
+          tCol[v * 3 + 1] = cg * fb;
+          tCol[v * 3 + 2] = cb * fb;
+          v++;
+        }
+        const last = (head - 1 + HH_TRAIL_LEN) % HH_TRAIL_LEN;
+        hPos[i * 3] = tr[last * 3];
+        hPos[i * 3 + 1] = tr[last * 3 + 1];
+        hPos[i * 3 + 2] = tr[last * 3 + 2];
+        hHeat[i] = heatI;
+      }
+      this.hhTrailGeo.setDrawRange(0, v);
+      this.hhTrailGeo.attributes.position.needsUpdate = true;
+      this.hhTrailGeo.attributes.color.needsUpdate = true;
+      this.hhHeadGeo.setDrawRange(0, N);
+      this.hhHeadGeo.attributes.position.needsUpdate = true;
+      this.hhHeadGeo.attributes.aHeat.needsUpdate = true;
+    }
+
+    // Typeset axis & section labels
+    const ctx = this.hudCtx;
+    const lbl = { size: 14, color: 'rgba(214, 232, 255, 0.82)' };
+    const py = this.project(0 - HH_Y_CENTER * HH_SCALE, 2.45, 0);
+    const yy = this.project(2.75, 0, 0);
+    const xx = this.project(-HH_Y_CENTER * HH_SCALE, 0, 2.6);
+    if (yy) drawHudMath(ctx, 'y', yy.x + 6, yy.y + 4, lbl);
+    if (py) drawHudMath(ctx, 'p_y', py.x + 6, py.y, lbl);
+    if (xx) drawHudMath(ctx, 'x', xx.x + 6, xx.y + 4, lbl);
+    const sig = this.project(0.7, -2.8, 0);
+    if (sig) {
+      drawHudMath(ctx, 'Σ = {x = 0, p_x > 0}', sig.x, sig.y, {
+        size: 14,
+        color: '#7DF9FF',
+        glow: 'rgba(0, 242, 254, 0.45)',
+      });
+    }
+
+    const ko = this.lang === 'ko';
+    const ratio = hhEnergy / HH_ESCAPE_ENERGY;
+    return {
+      status: ko
+        ? `헤논–하일레스 · E = ${hhEnergy.toFixed(4)} · 궤도 ${N}개 · 단면 점 ${this.hhPointCount.toLocaleString()}`
+        : `Hénon–Heiles · E = ${hhEnergy.toFixed(4)} · ${N} orbits · ${this.hhPointCount.toLocaleString()} section pts`,
+      formula: `E/E_esc = ${ratio.toFixed(3)}  |  t = ${this.hhTime.toFixed(0)}  |  P: Σ → Σ,  (y, p_y) ↦ first return`,
+    };
+  }
+
   // --- 17. CUSTOM PARAMETRIC FORMULA SANDBOX ---
   private stepCustom(dt: number): { status: string; formula: string } {
     const { paused, speed, customA, customB, customAutoOrbit } = this.params;
@@ -3196,13 +3753,13 @@ export class MathScene {
         if (rp.label) {
           const pos = this.project(rp.x, rp.y + rp.r * 0.55 + 0.25, rp.z);
           if (pos) {
-            this.hudCtx.save();
-            this.hudCtx.globalAlpha = Math.min(1, rp.alpha * 1.45);
-            this.hudCtx.font = '600 12px ui-monospace, monospace';
-            this.hudCtx.fillStyle = '#00F2FE';
-            this.hudCtx.textAlign = 'center';
-            this.hudCtx.fillText(rp.label, pos.x, pos.y);
-            this.hudCtx.restore();
+            drawHudMath(this.hudCtx, rp.label, pos.x, pos.y, {
+              size: 14,
+              color: '#7DF9FF',
+              align: 'center',
+              alpha: Math.min(1, rp.alpha * 1.45),
+              glow: 'rgba(0, 242, 254, 0.5)',
+            });
           }
         }
       } else {
@@ -3234,6 +3791,10 @@ export class MathScene {
       this.bhDragActive = true;
       this.bhLastPtrX = e.clientX;
       this.bhLastPtrY = e.clientY;
+    } else if (this.mode === 'poincare') {
+      this.pcDragActive = true;
+      this.pcLastPtrX = e.clientX;
+      this.pcLastPtrY = e.clientY;
     }
   }
 
@@ -3256,6 +3817,19 @@ export class MathScene {
       this.bhLastPtrY = e.clientY;
       this.bhYaw -= dx * 0.006;
       this.bhPitch = Math.max(-1.1, Math.min(1.1, this.bhPitch + dy * 0.006));
+    } else if (this.mode === 'poincare' && this.pcDragActive) {
+      // Drag = hyperbolic translation: a' = a − δ(1 − |a|²)  (first-order Möbius composition)
+      const dx = e.clientX - this.pcLastPtrX;
+      const dy = e.clientY - this.pcLastPtrY;
+      this.pcLastPtrX = e.clientX;
+      this.pcLastPtrY = e.clientY;
+      const k = 2 / Math.max(1, this.height) / 0.93;
+      const a = this.poincareMat.uniforms.uA.value as THREE.Vector2;
+      const conf = Math.max(0.05, 1 - a.lengthSq());
+      this.pcUserA.x -= dx * k * conf;
+      this.pcUserA.y += dy * k * conf;
+      const m = this.pcUserA.length();
+      if (m > 0.62) this.pcUserA.multiplyScalar(0.62 / m);
     }
   }
 
@@ -3263,6 +3837,7 @@ export class MathScene {
     this.fractalDragActive = false;
     this.turingBrushActive = false;
     this.bhDragActive = false;
+    this.pcDragActive = false;
   }
 
   private handleWheel(e: WheelEvent): void {
@@ -3283,6 +3858,9 @@ export class MathScene {
       activeCam = this.orthoCamera;
     } else if (this.mode === 'blackhole') {
       activeScene = this.blackHoleScene;
+      activeCam = this.orthoCamera;
+    } else if (this.mode === 'poincare') {
+      activeScene = this.poincareScene;
       activeCam = this.orthoCamera;
     } else if (this.mode === 'turing') {
       activeScene = this.turingDisplayScene;
@@ -3332,6 +3910,8 @@ export class MathScene {
       readout = this.stepFractal(dt);
     } else if (this.mode === 'blackhole') {
       readout = this.stepBlackHole(dt);
+    } else if (this.mode === 'poincare') {
+      readout = this.stepPoincare(dt);
     } else if (this.mode === 'turing') {
       readout = this.stepTuring();
     } else {
@@ -3349,6 +3929,7 @@ export class MathScene {
       else if (this.mode === 'pendulum') readout = this.stepPendulum(dt);
       else if (this.mode === 'orbital') readout = this.stepOrbital(dt);
       else if (this.mode === 'threebody') readout = this.stepThreeBody(dt);
+      else if (this.mode === 'poincaresection') readout = this.stepPoincareSection(dt);
       else readout = this.stepCustom(dt);
 
       this.updateRipples(dt);
@@ -3417,6 +3998,7 @@ export class MathScene {
     disposeScene(this.scene);
     disposeScene(this.fractalScene);
     disposeScene(this.blackHoleScene);
+    disposeScene(this.poincareScene);
     disposeScene(this.turingSimScene);
     disposeScene(this.turingDisplayScene);
     this.turingRT_A?.dispose();

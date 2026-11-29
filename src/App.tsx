@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Eye } from 'lucide-react';
 import { GenerativeAudioEngine } from './audio/GenerativeAudioEngine';
+import { CinemaCaption } from './components/CinemaCaption';
 import { ControlPanel } from './components/ControlPanel';
 import { FormulaCard } from './components/FormulaCard';
 import { TopNav } from './components/TopNav';
 import { UI_I18N, type Language } from './i18n/translations';
 import { CUSTOM_FORMULA_PRESETS } from './math/expressionParser';
 import { ALL_MODES, GOLDEN_ANGLE_DEG } from './math/formulas';
+import { clampHyperbolicPQ } from './math/poincare';
 import { MathScene } from './three/MathScene';
+import { THEME_META } from './three/shaders';
 import type {
   FormulaMode,
   MusicalScale,
@@ -113,6 +116,16 @@ const DEFAULT_PARAMS: SimulatorParams = {
   bhDiskGlow: 1.25,
   bhTilt: 0.22,
   bhAutoOrbit: true,
+  // 18. Poincaré Disk · Hyperbolic {p,q} Tiling
+  poincareP: 7,
+  poincareQ: 3,
+  poincareModel: 'disk',
+  poincareFlow: true,
+  // 19. Poincaré Section · Hénon–Heiles
+  hhEnergy: 0.125,
+  hhOrbits: 32,
+  hhTrails: true,
+  hhAutoOrbit: true,
   // 17. Custom Parametric Formula Sandbox
   customX: CUSTOM_FORMULA_PRESETS[0].x,
   customY: CUSTOM_FORMULA_PRESETS[0].y,
@@ -139,6 +152,8 @@ const KEY_TO_MODE: Record<string, FormulaMode> = {
   w: 'turing',
   e: 'threebody',
   b: 'blackhole',
+  p: 'poincare',
+  o: 'poincaresection',
   c: 'custom',
 };
 
@@ -149,6 +164,10 @@ export function App() {
       ...DEFAULT_PARAMS,
       ...parsed.paramsPatch,
     };
+    [mergedParams.poincareP, mergedParams.poincareQ] = clampHyperbolicPQ(
+      mergedParams.poincareP,
+      mergedParams.poincareQ
+    );
     return {
       mode: (parsed.mode ?? 'zeta') as FormulaMode,
       lang: getInitialLanguage(parsed.lang),
@@ -223,7 +242,16 @@ export function App() {
     }
   }, [lang]);
 
-  // Auto-Tour cycles through all 17 mathematical worlds every 14s
+  // Semantic formula colours follow the active theme (see .kc-a/.kc-b/.kc-c)
+  useEffect(() => {
+    const [a, b, c] = THEME_META[params.theme].katex;
+    const root = document.documentElement.style;
+    root.setProperty('--kc-a', a);
+    root.setProperty('--kc-b', b);
+    root.setProperty('--kc-c', c);
+  }, [params.theme]);
+
+  // Auto-Tour cycles through all 19 mathematical worlds every 14s
   useEffect(() => {
     if (!autoTour) return;
     const timer = window.setInterval(() => {
@@ -320,6 +348,8 @@ export function App() {
   const handleResampleOrbital = useCallback(() => sceneRef.current?.resampleOrbital(), []);
   const handleReseedTuring = useCallback(() => sceneRef.current?.reseedTuring(), []);
   const handleResetThreeBody = useCallback(() => sceneRef.current?.resetThreeBody(), []);
+  const handleResetPoincareSection = useCallback(() => sceneRef.current?.resetPoincareSection(), []);
+  const handleClearPoincareSection = useCallback(() => sceneRef.current?.clearPoincareSection(), []);
 
   const handleResetLorenzDefaults = useCallback(() => {
     handleUpdateParams({ sigma: 10.0, rho: 28.0, beta: 8 / 3 });
@@ -373,6 +403,9 @@ export function App() {
         ref={hudCanvasRef}
         className="absolute inset-0 w-full h-full block pointer-events-none"
       />
+
+      {/* Cinema Mode museum caption: the world's equation, set large, then dissolving */}
+      {cinemaMode && <CinemaCaption mode={mode} lang={lang} />}
 
       {/* Cinema Mode Minimal Exit Pill */}
       {cinemaMode && (
@@ -443,6 +476,8 @@ export function App() {
           onResampleOrbital={handleResampleOrbital}
           onReseedTuring={handleReseedTuring}
           onResetThreeBody={handleResetThreeBody}
+          onResetPoincareSection={handleResetPoincareSection}
+          onClearPoincareSection={handleClearPoincareSection}
           onWaveCanvasReady={handleWaveCanvasReady}
         />
 

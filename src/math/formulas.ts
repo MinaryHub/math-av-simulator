@@ -391,8 +391,19 @@ export const SUPERFORMULA_PRESETS: Array<{ m: number; n1: number; n23: number }>
 ];
 
 // =========================================================================
-// 8. FORMULA CATALOG (12 FORMULAS — KaTeX LaTeX + Accent Colors)
+// 8. FORMULA CATALOG (19 FORMULAS — KaTeX LaTeX + Accent Colors)
+// Semantic colour macros (see FORMULA_KATEX_MACROS): \ca{…} the live
+// variable you watch move, \cb{…} the parameter you can tune with a slider,
+// \cc{…} the invariant / result the picture converges to. The hues follow
+// the active colour theme (CSS variables --kc-a/b/c), and a small legend under
+// the equation names each role, so the eye can link a symbol to what it does.
 // =========================================================================
+export const FORMULA_KATEX_MACROS: Record<string, string> = {
+  '\\ca': '\\htmlClass{kc-a}{#1}',
+  '\\cb': '\\htmlClass{kc-b}{#1}',
+  '\\cc': '\\htmlClass{kc-c}{#1}',
+};
+
 export const FORMULA_CATALOG: Record<FormulaMode, FormulaMeta> = {
   zeta: {
     id: 'zeta',
@@ -400,7 +411,7 @@ export const FORMULA_CATALOG: Record<FormulaMode, FormulaMeta> = {
     tabLabel: 'Riemann Zeta ζ(s)',
     title: 'Riemann Zeta Critical Line',
     accentHex: '#00F2FE',
-    latex: String.raw`\zeta\!\left(\tfrac{1}{2} + it\right) = \sum_{n=1}^{\infty} \frac{1}{n^{1/2 + it}}, \quad \zeta(s_k) = 0`,
+    latex: String.raw`\zeta\!\left(\tfrac{1}{2} + i\ca{t}\right) = \sum_{n=1}^{\infty} \frac{1}{n^{1/2 + i\ca{t}}}, \quad \zeta(\cc{\rho_k}) = \cc{0}`,
     meaning: '',
   },
   euler: {
@@ -409,7 +420,7 @@ export const FORMULA_CATALOG: Record<FormulaMode, FormulaMeta> = {
     tabLabel: 'Euler Series eⁱᵖ',
     title: 'Euler Identity · Taylor Series',
     accentHex: '#FF2A85',
-    latex: String.raw`e^{ix} = \sum_{k=0}^{n} \frac{(ix)^k}{k!} \;\xrightarrow{\;x = \pi\;}\; -1`,
+    latex: String.raw`e^{i\ca{x}} = \sum_{k=0}^{\cb{n}} \frac{(i\ca{x})^k}{k!} \;\xrightarrow{\;\ca{x} = \pi\;}\; \cc{-1}`,
     meaning: '',
   },
   lorenz: {
@@ -418,7 +429,7 @@ export const FORMULA_CATALOG: Record<FormulaMode, FormulaMeta> = {
     tabLabel: 'Lorenz Attractor',
     title: 'Lorenz Chaotic Attractor · 50K GPU',
     accentHex: '#7C5CFF',
-    latex: String.raw`\dot{x} = \sigma(y - x), \quad \dot{y} = x(\rho - z) - y, \quad \dot{z} = xy - \beta z`,
+    latex: String.raw`\dot{\ca{x}} = \cb{\sigma}(y - x), \quad \dot{\ca{y}} = x(\cb{\rho} - z) - y, \quad \dot{\ca{z}} = xy - \cb{\beta} z`,
     meaning: '',
   },
   fourier: {
@@ -427,7 +438,7 @@ export const FORMULA_CATALOG: Record<FormulaMode, FormulaMeta> = {
     tabLabel: 'Fourier Epicycles',
     title: 'Fourier Epicycles · Harmonic Synthesis',
     accentHex: '#38BDF8',
-    latex: String.raw`f(t) = \sum_{k=-N}^{N} c_k \, e^{i k t}, \quad c_k = \frac{1}{2\pi}\int_{0}^{2\pi} f(t)e^{-ikt}\,dt`,
+    latex: String.raw`\ca{f(t)} = \sum_{k=-\cb{N}}^{\cb{N}} \cc{c_k} \, e^{i k t}, \quad \cc{c_k} = \frac{1}{2\pi}\int_{0}^{2\pi} f(t)e^{-ikt}\,dt`,
     meaning: '',
   },
   phyllotaxis: {
@@ -436,7 +447,7 @@ export const FORMULA_CATALOG: Record<FormulaMode, FormulaMeta> = {
     tabLabel: 'Golden Angle',
     title: 'Golden Angle Phyllotaxis · 137.508°',
     accentHex: '#F59E0B',
-    latex: String.raw`r_n = c\sqrt{n}, \quad \theta_n = n \cdot \frac{2\pi}{\phi^2} \approx n \cdot 137.5078^\circ`,
+    latex: String.raw`r_{\ca{n}} = c\sqrt{\ca{n}}, \quad \theta_{\ca{n}} = \ca{n} \cdot \frac{2\pi}{\cc{\varphi}^2} \approx \ca{n} \cdot \cb{137.5078^\circ}`,
     meaning: '',
   },
   fractal: {
@@ -445,7 +456,7 @@ export const FORMULA_CATALOG: Record<FormulaMode, FormulaMeta> = {
     tabLabel: 'Julia · Mandelbrot',
     title: 'Julia & Mandelbrot GPU Fractal',
     accentHex: '#EC4899',
-    latex: String.raw`z_{n+1} = z_n^2 + c, \quad \mathcal{M} = \left\{c \in \mathbb{C} : \sup_n |z_n| < \infty\right\}`,
+    latex: String.raw`\ca{z}_{n+1} = \ca{z}_n^2 + \cb{c}, \quad \cc{\mathcal{M}} = \left\{\cb{c} \in \mathbb{C} : \sup_n |\ca{z}_n| < \infty\right\}`,
     meaning: '',
   },
   hopf: {
@@ -454,7 +465,7 @@ export const FORMULA_CATALOG: Record<FormulaMode, FormulaMeta> = {
     tabLabel: '4D Hopf Fibration',
     title: 'Hopf Fibration · 4D Sphere S³ → S²',
     accentHex: '#A78BFA',
-    latex: String.raw`\pi(z_1, z_2) = \left(2 z_1 \bar{z}_2,\; |z_1|^2 - |z_2|^2\right) \in S^2`,
+    latex: String.raw`\pi(\ca{z_1}, \ca{z_2}) = \left(2 \ca{z_1} \bar{\ca{z}}_{\ca{2}},\; |\ca{z_1}|^2 - |\ca{z_2}|^2\right) \in \cc{S^2}`,
     meaning: '',
   },
   chladni: {
@@ -463,7 +474,7 @@ export const FORMULA_CATALOG: Record<FormulaMode, FormulaMeta> = {
     tabLabel: 'Chladni Resonance',
     title: 'Chladni Acoustic Standing Waves · 36K',
     accentHex: '#2DD4BF',
-    latex: String.raw`\cos(n\pi x)\cos(m\pi y) - \cos(m\pi x)\cos(n\pi y) = 0`,
+    latex: String.raw`\cos(\cb{n}\pi x)\cos(\cb{m}\pi y) - \cos(\cb{m}\pi x)\cos(\cb{n}\pi y) = \cc{0}`,
     meaning: '',
   },
   klein: {
@@ -472,7 +483,7 @@ export const FORMULA_CATALOG: Record<FormulaMode, FormulaMeta> = {
     tabLabel: 'Klein Bottle',
     title: 'Figure-8 Klein Bottle · Non-Orientable Manifold',
     accentHex: '#C084FC',
-    latex: String.raw`\begin{aligned} r(u,v) &= R + \cos\tfrac{u}{2}\sin v - \sin\tfrac{u}{2}\sin 2v \\ z(u,v) &= \sin\tfrac{u}{2}\sin v + \cos\tfrac{u}{2}\sin 2v \end{aligned}`,
+    latex: String.raw`\begin{aligned} r(\ca{u},\ca{v}) &= \cb{R} + \cos\tfrac{\ca{u}}{2}\sin \ca{v} - \sin\tfrac{\ca{u}}{2}\sin 2\ca{v} \\ z(\ca{u},\ca{v}) &= \sin\tfrac{\ca{u}}{2}\sin \ca{v} + \cos\tfrac{\ca{u}}{2}\sin 2\ca{v} \end{aligned}`,
     meaning: '',
   },
   lissajous: {
@@ -481,7 +492,7 @@ export const FORMULA_CATALOG: Record<FormulaMode, FormulaMeta> = {
     tabLabel: '3D Lissajous Knot',
     title: '3D Lissajous Harmonic Knot',
     accentHex: '#22D3EE',
-    latex: String.raw`\vec{r}(t) = \bigl(\sin(at + \delta_x),\; \sin(bt + \delta_y),\; \sin(ct)\bigr)`,
+    latex: String.raw`\vec{r}(\ca{t}) = \bigl(\sin(\cb{a}\ca{t} + \delta_x),\; \sin(\cb{b}\ca{t} + \delta_y),\; \sin(\cb{c}\ca{t})\bigr)`,
     meaning: '',
   },
   superformula: {
@@ -490,7 +501,7 @@ export const FORMULA_CATALOG: Record<FormulaMode, FormulaMeta> = {
     tabLabel: '3D Superformula',
     title: 'Gielis 3D Superformula · Organic Geometry',
     accentHex: '#FB7185',
-    latex: String.raw`r(\theta) = \left(\left|\cos\frac{m\theta}{4}\right|^{n_2} + \left|\sin\frac{m\theta}{4}\right|^{n_3}\right)^{-1/n_1}`,
+    latex: String.raw`r(\ca{\theta}) = \left(\left|\cos\frac{\cb{m}\ca{\theta}}{4}\right|^{\cb{n_2}} + \left|\sin\frac{\cb{m}\ca{\theta}}{4}\right|^{\cb{n_3}}\right)^{-1/\cb{n_1}}`,
     meaning: '',
   },
   pendulum: {
@@ -499,7 +510,7 @@ export const FORMULA_CATALOG: Record<FormulaMode, FormulaMeta> = {
     tabLabel: 'Double Pendulum',
     title: 'Double Pendulum · Chaotic Swarm (48×)',
     accentHex: '#34D399',
-    latex: String.raw`\frac{d}{dt}\!\left(\frac{\partial \mathcal{L}}{\partial \dot{\theta}_i}\right) - \frac{\partial \mathcal{L}}{\partial \theta_i} = 0, \quad \mathcal{L} = T(\theta,\dot{\theta}) - V(\theta)`,
+    latex: String.raw`\frac{d}{dt}\!\left(\frac{\partial \mathcal{L}}{\partial \dot{\ca{\theta}}_i}\right) - \frac{\partial \mathcal{L}}{\partial \ca{\theta}_i} = \cc{0}, \quad \mathcal{L} = T(\ca{\theta},\dot{\ca{\theta}}) - V(\ca{\theta})`,
     meaning: '',
   },
   orbital: {
@@ -508,7 +519,7 @@ export const FORMULA_CATALOG: Record<FormulaMode, FormulaMeta> = {
     tabLabel: 'Quantum Orbitals',
     title: 'Hydrogen Atom Wavefunction · ψ(n,ℓ,m)',
     accentHex: '#38BDF8',
-    latex: String.raw`\psi_{n,\ell,m}(r,\theta,\phi) = R_{n\ell}(r)\,Y_{\ell}^{m}(\theta,\phi), \quad P = |\psi|^2`,
+    latex: String.raw`\psi_{\cb{n},\cb{\ell},\cb{m}}(r,\theta,\phi) = R_{\cb{n}\cb{\ell}}(r)\,Y_{\cb{\ell}}^{\cb{m}}(\theta,\phi), \quad \cc{P} = |\psi|^2`,
     meaning: '',
   },
   turing: {
@@ -517,7 +528,7 @@ export const FORMULA_CATALOG: Record<FormulaMode, FormulaMeta> = {
     tabLabel: 'Turing Patterns',
     title: 'Gray-Scott Reaction-Diffusion · GPU FBO',
     accentHex: '#4ADE80',
-    latex: String.raw`\begin{aligned} \partial_t u &= D_u \nabla^2 u - uv^2 + F(1-u) \\ \partial_t v &= D_v \nabla^2 v + uv^2 - (F+k)v \end{aligned}`,
+    latex: String.raw`\begin{aligned} \partial_t \ca{u} &= D_u \nabla^2 \ca{u} - \ca{u}\ca{v}^2 + \cb{F}(1-\ca{u}) \\ \partial_t \ca{v} &= D_v \nabla^2 \ca{v} + \ca{u}\ca{v}^2 - (\cb{F}+\cb{k})\ca{v} \end{aligned}`,
     meaning: '',
   },
   threebody: {
@@ -526,7 +537,7 @@ export const FORMULA_CATALOG: Record<FormulaMode, FormulaMeta> = {
     tabLabel: 'Three-Body Chaos',
     title: 'Newtonian Three-Body Gravitational Orbits',
     accentHex: '#FACC15',
-    latex: String.raw`\ddot{\vec{r}}_i = G \sum_{j \neq i} m_j \frac{\vec{r}_j - \vec{r}_i}{\left|\vec{r}_j - \vec{r}_i\right|^3}, \quad i \in \{1,2,3\}`,
+    latex: String.raw`\ddot{\ca{\vec{r}}}_i = G \sum_{j \neq i} \cb{m_j} \frac{\ca{\vec{r}}_j - \ca{\vec{r}}_i}{\left|\ca{\vec{r}}_j - \ca{\vec{r}}_i\right|^3}, \quad i \in \{1,2,3\}`,
     meaning: '',
   },
   blackhole: {
@@ -535,7 +546,25 @@ export const FORMULA_CATALOG: Record<FormulaMode, FormulaMeta> = {
     tabLabel: 'Black Hole Lensing',
     title: 'Schwarzschild Gravitational Lensing · GLSL',
     accentHex: '#FB923C',
-    latex: String.raw`ds^2 = -\!\left(1 - \frac{r_s}{r}\right)c^2 dt^2 + \left(1 - \frac{r_s}{r}\right)^{-1}\!dr^2 + r^2 d\Omega^2`,
+    latex: String.raw`ds^2 = -\!\left(1 - \frac{\cb{r_s}}{\ca{r}}\right)c^2 dt^2 + \left(1 - \frac{\cb{r_s}}{\ca{r}}\right)^{-1}\!d\ca{r}^2 + \ca{r}^2 d\Omega^2`,
+    meaning: '',
+  },
+  poincare: {
+    id: 'poincare',
+    shortKey: 'P',
+    tabLabel: 'Poincaré Disk {p,q}',
+    title: 'Poincaré Disk · Hyperbolic {p,q} Tiling',
+    accentHex: '#818CF8',
+    latex: String.raw`\begin{aligned} ds^2 &= \frac{4\,|d\ca{z}|^2}{\left(1-|\ca{z}|^2\right)^2}, \qquad \ca{z} \;\mapsto\; e^{i\theta}\,\frac{\ca{z}+a}{1+\bar{a}\,\ca{z}} \\ \{\cb{p},\cb{q}\} &: \ \tfrac{1}{\cb{p}}+\tfrac{1}{\cb{q}}<\tfrac{1}{2}, \qquad \cc{A} = (\cb{p}-2)\pi - \tfrac{2\pi\cb{p}}{\cb{q}} \end{aligned}`,
+    meaning: '',
+  },
+  poincaresection: {
+    id: 'poincaresection',
+    shortKey: 'O',
+    tabLabel: 'Poincaré Section',
+    title: 'Poincaré Section · Hénon–Heiles Chaos',
+    accentHex: '#A3E635',
+    latex: String.raw`\begin{aligned} H &= \tfrac{1}{2}\left(p_x^2+p_y^2\right) + \tfrac{1}{2}\left(x^2+y^2\right) + x^2y - \tfrac{1}{3}y^3 = \cb{E} \\ \mathcal{P} &: (\ca{y}, \ca{p_y}) \in \cc{\Sigma} \;\mapsto\; \text{next return to } \cc{\Sigma} = \{x = 0,\ p_x > 0\} \end{aligned}`,
     meaning: '',
   },
   custom: {
@@ -544,7 +573,7 @@ export const FORMULA_CATALOG: Record<FormulaMode, FormulaMeta> = {
     tabLabel: 'Custom Formula Lab',
     title: 'Custom 3D Parametric Sandbox',
     accentHex: '#F472B6',
-    latex: String.raw`\vec{r}(t) = \bigl(x(t),\; y(t),\; z(t)\bigr), \quad t \in [0, 2\pi]`,
+    latex: String.raw`\vec{r}(\ca{t}) = \bigl(x(\ca{t}),\; y(\ca{t}),\; z(\ca{t})\bigr), \quad \ca{t} \in [0, 2\pi]`,
     meaning: '',
   },
 };
@@ -566,6 +595,8 @@ export const ALL_MODES: FormulaMode[] = [
   'turing',
   'threebody',
   'blackhole',
+  'poincare',
+  'poincaresection',
   'custom',
 ];
 
