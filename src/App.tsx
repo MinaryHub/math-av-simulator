@@ -21,6 +21,16 @@ import type {
 import { buildShareUrl, parseUrlState } from './utils/urlState';
 
 const LANG_STORAGE_KEY = 'math-cosmos-lang';
+const SOUND_STORAGE_KEY = 'math-cosmos-sound';
+
+/** Sound is ON by default; an explicit OFF chosen by the user is remembered. */
+function getInitialSoundOn(): boolean {
+  try {
+    return window.localStorage.getItem(SOUND_STORAGE_KEY) !== 'off';
+  } catch {
+    return true;
+  }
+}
 
 function getInitialLanguage(urlLang?: Language): Language {
   if (urlLang) return urlLang;
@@ -183,7 +193,11 @@ export function App() {
   const [lang, setLang] = useState<Language>(initialBoot.lang);
   const [mode, setMode] = useState<FormulaMode>(initialBoot.mode);
   const [params, setParams] = useState<SimulatorParams>(initialBoot.params);
-  const [soundOn, setSoundOn] = useState(false);
+  const [soundOn, setSoundOn] = useState(getInitialSoundOn);
+  const soundOnRef = useRef(soundOn);
+  useEffect(() => {
+    soundOnRef.current = soundOn;
+  }, [soundOn]);
   const [micOn, setMicOn] = useState(false);
   const [micError, setMicError] = useState<string | null>(null);
   const [volume, setVolume] = useState(0.65);
@@ -282,10 +296,35 @@ export function App() {
     });
   }, []);
 
+  // Browsers block audio until the first user gesture: when sound is ON (the
+  // default) the engine starts on the first click, tap or key press anywhere.
+  useEffect(() => {
+    const unlock = () => {
+      window.removeEventListener('pointerdown', unlock, true);
+      window.removeEventListener('keydown', unlock, true);
+      if (soundOnRef.current) void audioRef.current?.setEnabled(true);
+    };
+    window.addEventListener('pointerdown', unlock, true);
+    window.addEventListener('keydown', unlock, true);
+    return () => {
+      window.removeEventListener('pointerdown', unlock, true);
+      window.removeEventListener('keydown', unlock, true);
+    };
+  }, []);
+
   const handleToggleSound = useCallback(async () => {
     if (!audioRef.current) return;
-    const active = await audioRef.current.toggle();
-    setSoundOn(active);
+    // Act on the state the user sees (not the engine's), so the very first
+    // click on "Sound ON" turns it off even though audio was never started.
+    const next = !soundOnRef.current;
+    soundOnRef.current = next;
+    setSoundOn(next);
+    try {
+      window.localStorage.setItem(SOUND_STORAGE_KEY, next ? 'on' : 'off');
+    } catch {
+      // Ignore storage write errors
+    }
+    await audioRef.current.setEnabled(next);
   }, []);
 
   const handleToggleMic = useCallback(async () => {
