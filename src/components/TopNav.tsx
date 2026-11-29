@@ -51,7 +51,7 @@ export function TopNav({
 
   return (
     <header className="fixed top-3 left-3 z-20 flex flex-col gap-2 max-w-[calc(100vw-88px)] sm:max-w-[calc(100vw-344px)] pointer-events-auto">
-      {/* 17-World Horizontal Tab Bar */}
+      {/* 19-World Horizontal Tab Bar */}
       <nav
         aria-label={ui.navAria}
         className="glass-panel rounded-2xl p-1.5 flex items-center gap-1 overflow-x-auto thin-scroll whitespace-nowrap"

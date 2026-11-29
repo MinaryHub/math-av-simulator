@@ -15,6 +15,8 @@ export type FormulaMode =
   | 'turing'
   | 'threebody'
   | 'blackhole'
+  | 'poincare'
+  | 'poincaresection'
   | 'custom';
 
 export type MusicalScale = 'lydian' | 'pentatonic';
@@ -23,6 +25,7 @@ export type ColorTheme = 'cyber' | 'solar' | 'aurora' | 'arctic';
 export type FourierPreset = 'heart' | 'star' | 'infinity' | 'square';
 export type FractalType = 'julia' | 'mandelbrot';
 export type ThreeBodyPreset = 'figure8' | 'butterfly' | 'lagrange' | 'chaos';
+export type PoincareModel = 'disk' | 'halfplane';
 
 export interface ZeroEvent {
   idx: number;
@@ -119,6 +122,16 @@ export interface SimulatorParams {
   bhDiskGlow: number;
   bhTilt: number;
   bhAutoOrbit: boolean;
+  // 18. Poincaré Disk · Hyperbolic {p,q} Tiling
+  poincareP: number;
+  poincareQ: number;
+  poincareModel: PoincareModel;
+  poincareFlow: boolean;
+  // 19. Poincaré Section · Hénon–Heiles
+  hhEnergy: number;
+  hhOrbits: number;
+  hhTrails: boolean;
+  hhAutoOrbit: boolean;
   // 17. Custom Parametric Formula Sandbox
   customX: string;
   customY: string;
