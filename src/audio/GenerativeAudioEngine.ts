@@ -34,6 +34,8 @@ export class GenerativeAudioEngine {
   public micEnabled = false;
 
   public enabled = false;
+  /** Latest requested state; guards against an older async resume() winning */
+  private desired = false;
   public volume = 0.65;
   public scale: MusicalScale = 'lydian';
   public timbre: SynthTimbre = 'piano';
@@ -123,12 +125,27 @@ export class GenerativeAudioEngine {
   }
 
   public async toggle(): Promise<boolean> {
+    return this.setEnabled(!this.enabled);
+  }
+
+  /**
+   * Explicitly turns sound on or off. Browsers only let an AudioContext start
+   * inside a user gesture, so call this from a click / key / touch handler.
+   */
+  public async setEnabled(on: boolean): Promise<boolean> {
+    this.desired = on;
+    if (!on && !this.ctx) {
+      this.enabled = false;
+      return false;
+    }
     this.init();
     if (!this.ctx || !this.masterGain) return false;
-    if (this.ctx.state === 'suspended') {
+    if (on && this.ctx.state === 'suspended') {
       await this.ctx.resume();
+      if (this.desired !== on) return this.enabled; // superseded while resuming
     }
-    this.enabled = !this.enabled;
+    if (this.enabled === on) return this.enabled;
+    this.enabled = on;
     const now = this.ctx.currentTime;
     this.masterGain.gain.cancelScheduledValues(now);
     this.masterGain.gain.setTargetAtTime(this.enabled ? this.volume * 0.72 : 0.0001, now, 0.08);
