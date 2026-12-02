@@ -99,9 +99,103 @@ input[type="range"].cyber-slider.magenta::-webkit-slider-thumb {
   border-radius: 99px;
 }
 
+:root {
+  /* Semantic formula colours — overwritten per theme from App.tsx */
+  --kc-a: #5ef6ff;
+  --kc-b: #ff6fae;
+  --kc-c: #fde68a;
+}
+
 .katex-formula .katex {
-  font-size: 1.08rem;
+  font-size: 1.1rem;
   color: #f4f9ff;
+  text-shadow: 0 0 18px rgba(160, 220, 255, 0.18);
+}
+
+/* Equation "plate": a softly lit slate with a hairline in the world's accent */
+.formula-plate {
+  background:
+    radial-gradient(120% 140% at 0% 0%, color-mix(in srgb, var(--card-accent, #00f2fe) 10%, transparent), transparent 60%),
+    rgba(0, 0, 0, 0.38);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--card-accent, #00f2fe) 14%, transparent);
+}
+.formula-plate .katex-display {
+  margin: 0.2em 0;
+}
+
+.kc-a,
+.kc-b,
+.kc-c {
+  transition: color 0.4s ease, text-shadow 0.4s ease;
+}
+.kc-a {
+  color: var(--kc-a);
+  text-shadow: 0 0 12px color-mix(in srgb, var(--kc-a) 55%, transparent);
+}
+.kc-b {
+  color: var(--kc-b);
+  text-shadow: 0 0 12px color-mix(in srgb, var(--kc-b) 55%, transparent);
+}
+.kc-c {
+  color: var(--kc-c);
+  text-shadow: 0 0 12px color-mix(in srgb, var(--kc-c) 55%, transparent);
+}
+
+.legend-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  display: inline-block;
+}
+.kc-dot-a { background: var(--kc-a); box-shadow: 0 0 6px var(--kc-a); }
+.kc-dot-b { background: var(--kc-b); box-shadow: 0 0 6px var(--kc-b); }
+.kc-dot-c { background: var(--kc-c); box-shadow: 0 0 6px var(--kc-c); }
+
+/* Equation enters by resolving out of a soft blur when the world changes */
+@keyframes formula-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+    filter: blur(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    filter: blur(0);
+  }
+}
+.formula-enter {
+  animation: formula-enter 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Cinema Mode museum caption: breathe in, hold, dissolve */
+@keyframes cinema-caption {
+  0% { opacity: 0; transform: translateY(14px); filter: blur(10px); }
+  14% { opacity: 1; transform: none; filter: blur(0); }
+  78% { opacity: 1; transform: none; filter: blur(0); }
+  100% { opacity: 0; transform: translateY(-6px); filter: blur(6px); }
+}
+.cinema-caption {
+  animation: cinema-caption 7.5s cubic-bezier(0.22, 1, 0.36, 1) 0.4s both;
+}
+.cinema-formula .katex {
+  font-size: clamp(1.1rem, 2.4vw, 2rem);
+  color: #f8fbff;
+  text-shadow: 0 0 28px rgba(0, 0, 0, 0.85), 0 0 22px rgba(160, 220, 255, 0.25);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .formula-enter {
+    animation: none;
+  }
+  .cinema-caption {
+    animation-name: cinema-caption-fade;
+  }
+}
+@keyframes cinema-caption-fade {
+  0%, 100% { opacity: 0; }
+  14%, 78% { opacity: 1; }
 }
 
 [data-symbol-highlight="true"] {

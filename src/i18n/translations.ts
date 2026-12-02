@@ -27,6 +27,7 @@ export interface UIStrings {
   dragPaintHint: string;
   dragDrawHint: string;
   dragHyperbolicHint: string;
+  dragMobiusHint: string;
   dragPoleHint: string;
   play: string;
   pause: string;
@@ -161,6 +162,25 @@ export interface UIStrings {
   bhMass: string;
   bhDiskGlow: string;
   bhTilt: string;
+  // 18. Poincaré Disk
+  pcP: string;
+  pcQ: string;
+  pcModelDisk: string;
+  pcModelHalf: string;
+  pcFlow: string;
+  pcRule: string;
+  pcRecentre: string;
+  // 19. Poincaré Section
+  hhEnergy: string;
+  hhOrbits: string;
+  hhTrails: string;
+  hhClear: string;
+  hhReseed: string;
+  hhPresets: Record<'regular' | 'mixed' | 'chaos', string>;
+  // Formula colour legend
+  legendVar: string;
+  legendParam: string;
+  legendInvariant: string;
   // 17. Custom Formula Lab
   customParamA: string;
   customParamB: string;
@@ -289,6 +309,18 @@ export const FORMULA_I18N: Record<Language, Record<FormulaMode, FormulaText>> = 
       meaning:
         'Real-time general-relativistic raymarching bends photons around a Schwarzschild photon sphere, warping the glowing relativistic accretion disk into a luminous upper and lower Einstein Ring halo.',
     },
+    poincare: {
+      tabLabel: 'Poincaré Disk {p,q}',
+      title: 'Poincaré Disk · Hyperbolic {p,q} Tiling',
+      meaning:
+        'Henri Poincaré’s disk squeezes the entire infinite hyperbolic plane inside a circle. Every p-gon here is exactly congruent—they only look smaller because distance blows up as 1/(1−|z|²) toward the rim. Drag to apply a Möbius isometry and watch the golden circle’s circumference grow like sinh ρ, exponentially faster than any Euclidean circle.',
+    },
+    poincaresection: {
+      tabLabel: 'Poincaré Section',
+      title: 'Poincaré Section · Hénon–Heiles Chaos',
+      meaning:
+        'Poincaré’s great idea from the three-body problem: slice the flow with a surface Σ and record only where orbits pierce it. Regular motion leaves closed KAM curves and island chains; chaos sprays a dust-like sea. Raise the energy E toward the escape value 1/6 and watch the invariant tori dissolve.',
+    },
     custom: {
       tabLabel: 'Custom Formula Lab',
       title: 'Custom 3D Parametric Sandbox',
@@ -300,12 +332,6 @@ export const FORMULA_I18N: Record<Language, Record<FormulaMode, FormulaText>> = 
       title: '3D Mandelbulb Fractal · SDF Raymarch',
       meaning:
         'Extending the 2D Mandelbrot set into spherical 3D coordinates births an alien cosmic cathedral of infinite fractal spires. Drag to orbit or morph the power exponent n to watch entire worlds crystallize from a single equation.',
-    },
-    poincare: {
-      tabLabel: 'Poincaré Disk',
-      title: 'Hyperbolic Geometry · Escher {p, q} Tessellation',
-      meaning:
-        'Beyond Euclid’s parallel postulate lies hyperbolic space, where infinitely many congruent polygons shrink gracefully toward the horizon circle—just like M.C. Escher’s Circle Limit. Drag anywhere to swim freely across curved infinity.',
     },
     tesseract: {
       tabLabel: '4D Tesseract',
@@ -417,6 +443,18 @@ export const FORMULA_I18N: Record<Language, Record<FormulaMode, FormulaText>> = 
       meaning:
         '일반상대성이론의 슈바르츠실트 광자구 주위로 빛이 휘어지는 측지선을 실시간 GLSL 레이마칭으로 렌더링합니다. 강착원반의 빛이 사건의 지평선 위아래로 휘어져 아인슈타인 링을 이룹니다.',
     },
+    poincare: {
+      tabLabel: '푸앵카레 원판 {p,q}',
+      title: 'Poincaré Disk · Hyperbolic {p,q} Tiling',
+      meaning:
+        '앙리 푸앵카레의 원판 모형은 무한히 넓은 쌍곡평면 전체를 하나의 원 안에 담습니다. 모든 p각형은 정확히 합동이며, 가장자리로 갈수록 거리가 1/(1−|z|²)로 폭증하기 때문에 작아 보일 뿐입니다. 드래그로 뫼비우스 등거리변환을 적용하고, 금빛 원의 둘레가 sinh ρ로—유클리드 원보다 지수적으로 빠르게—커지는 모습을 확인하세요.',
+    },
+    poincaresection: {
+      tabLabel: '푸앵카레 단면',
+      title: 'Poincaré Section · Hénon–Heiles Chaos',
+      meaning:
+        '3체 문제에서 탄생한 푸앵카레의 아이디어: 흐름을 단면 Σ로 자르고 궤도가 그 면을 관통하는 점만 기록합니다. 규칙적인 운동은 닫힌 KAM 곡선과 섬 사슬을, 카오스는 흩뿌려진 점의 바다를 남깁니다. 에너지 E를 탈출 에너지 1/6에 가깝게 올리면 불변 토러스가 녹아내립니다.',
+    },
     custom: {
       tabLabel: '커스텀 수식 랩',
       title: 'Custom 3D Parametric Sandbox',
@@ -428,12 +466,6 @@ export const FORMULA_I18N: Record<Language, Record<FormulaMode, FormulaText>> = 
       title: '3D Mandelbulb Fractal · SDF Raymarch',
       meaning:
         '2D 만델브로트 집합을 3차원 구면좌표계로 승화시킨 무한 디테일의 우주 대성당 조각입니다. 드래그로 궤도를 회전하거나 차수 n을 변형하며 하나의 수식에서 탄생하는 외계 건축미를 감상하세요.',
-    },
-    poincare: {
-      tabLabel: '푸앵카레 쌍곡원판',
-      title: 'Hyperbolic Geometry · Escher {p, q} Tessellation',
-      meaning:
-        '유클리드의 평행선 공준을 넘어선 쌍곡 기하학의 세계입니다. M.C. 에셔의 판화처럼 원판 경계로 갈수록 무한히 많은 합동 도형이 우아하게 축소되며 반복됩니다. 화면을 드래그해 쌍곡 평면을 자유롭게 유영하세요.',
     },
     tesseract: {
       tabLabel: '4D 초입방체',
@@ -461,6 +493,7 @@ export const UI_I18N: Record<Language, UIStrings> = {
     dragPaintHint: 'Drag on canvas to paint chemicals',
     dragDrawHint: 'Draw any closed curve on canvas!',
     dragHyperbolicHint: 'Drag to swim across hyperbolic space',
+    dragMobiusHint: 'Drag = Möbius translation',
     dragPoleHint: 'Drag on canvas to move complex pole',
     play: 'Play',
     pause: 'Pause',
@@ -589,6 +622,22 @@ export const UI_I18N: Record<Language, UIStrings> = {
     bhMass: 'Black Hole Mass (r_s)',
     bhDiskGlow: 'Accretion Disk Glow',
     bhTilt: 'Disk Tilt Angle',
+    pcP: 'Polygon Sides (p)',
+    pcQ: 'Tiles per Vertex (q)',
+    pcModelDisk: 'Poincaré Disk 𝔻',
+    pcModelHalf: 'Upper Half-Plane ℍ',
+    pcFlow: 'Möbius flow',
+    pcRule: 'Hyperbolic only when 1/p + 1/q < 1/2',
+    pcRecentre: 'Recentre',
+    hhEnergy: 'Energy (E)',
+    hhOrbits: 'Orbits',
+    hhTrails: 'Phase-space trails',
+    hhClear: 'Clear Σ',
+    hhReseed: 'Reseed Orbits',
+    hhPresets: { regular: 'E = 1/12 Regular', mixed: 'E = 1/8 Mixed', chaos: 'E → 1/6 Chaos' },
+    legendVar: 'variable',
+    legendParam: 'parameter',
+    legendInvariant: 'invariant',
     customParamA: 'Parameter a',
     customParamB: 'Parameter b',
     customHint: 'Vars: t, a, b, pi · Fns: sin, cos, exp, pow, abs',
@@ -631,6 +680,7 @@ export const UI_I18N: Record<Language, UIStrings> = {
     dragPaintHint: '화면을 드래그해 화학 씨앗 그리기',
     dragDrawHint: '화면에 원하는 도형을 자유롭게 그리세요!',
     dragHyperbolicHint: '드래그해 쌍곡 평면을 자유롭게 유영',
+    dragMobiusHint: '드래그 = 뫼비우스 이동',
     dragPoleHint: '화면을 드래그해 복소 극점 이동',
     play: '재생',
     pause: '일시정지',
@@ -759,6 +809,22 @@ export const UI_I18N: Record<Language, UIStrings> = {
     bhMass: '블랙홀 질량 (r_s)',
     bhDiskGlow: '강착원반 광도',
     bhTilt: '원반 기울기',
+    pcP: '다각형 변의 수 (p)',
+    pcQ: '꼭짓점당 타일 수 (q)',
+    pcModelDisk: '푸앵카레 원판 𝔻',
+    pcModelHalf: '상반평면 ℍ',
+    pcFlow: '뫼비우스 흐름',
+    pcRule: '1/p + 1/q < 1/2 일 때만 쌍곡 타일링',
+    pcRecentre: '중심 복귀',
+    hhEnergy: '에너지 (E)',
+    hhOrbits: '궤도 수',
+    hhTrails: '위상공간 궤적 표시',
+    hhClear: 'Σ 지우기',
+    hhReseed: '궤도 재배치',
+    hhPresets: { regular: 'E = 1/12 규칙', mixed: 'E = 1/8 혼합', chaos: 'E → 1/6 카오스' },
+    legendVar: '변수',
+    legendParam: '매개변수',
+    legendInvariant: '불변량',
     customParamA: '매개변수 a',
     customParamB: '매개변수 b',
     customHint: '변수: t, a, b, pi · 함수: sin, cos, exp, pow, abs',

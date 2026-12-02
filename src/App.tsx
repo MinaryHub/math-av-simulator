@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Eye, Pencil, Sparkles, X } from 'lucide-react';
 import { GenerativeAudioEngine } from './audio/GenerativeAudioEngine';
+import { CinemaCaption } from './components/CinemaCaption';
 import { ControlPanel } from './components/ControlPanel';
 import { FormulaCard } from './components/FormulaCard';
 import { MandelbrotMinimap } from './components/MandelbrotMinimap';
@@ -9,7 +10,9 @@ import { TopNav } from './components/TopNav';
 import { FORMULA_I18N, UI_I18N, type Language } from './i18n/translations';
 import { CUSTOM_FORMULA_PRESETS } from './math/expressionParser';
 import { ALL_MODES, FORMULA_CATALOG, GOLDEN_ANGLE_DEG } from './math/formulas';
+import { clampHyperbolicPQ } from './math/poincare';
 import { MathScene } from './three/MathScene';
+import { THEME_META } from './three/shaders';
 import type {
   CameraAnglePreset,
   FormulaMode,
@@ -22,6 +25,16 @@ import { exportGalleryPoster } from './utils/posterExport';
 import { buildShareUrl, parseUrlState } from './utils/urlState';
 
 const LANG_STORAGE_KEY = 'math-cosmos-lang';
+const SOUND_STORAGE_KEY = 'math-cosmos-sound';
+
+/** Sound is ON by default; an explicit OFF chosen by the user is remembered. */
+function getInitialSoundOn(): boolean {
+  try {
+    return window.localStorage.getItem(SOUND_STORAGE_KEY) !== 'off';
+  } catch {
+    return true;
+  }
+}
 
 function getInitialLanguage(urlLang?: Language): Language {
   if (urlLang) return urlLang;
@@ -122,6 +135,16 @@ const DEFAULT_PARAMS: SimulatorParams = {
   bhDiskGlow: 1.25,
   bhTilt: 0.22,
   bhAutoOrbit: true,
+  // 18. Poincaré Disk · Hyperbolic {p,q} Tiling
+  poincareP: 7,
+  poincareQ: 3,
+  poincareModel: 'disk',
+  poincareFlow: true,
+  // 19. Poincaré Section · Hénon–Heiles
+  hhEnergy: 0.125,
+  hhOrbits: 32,
+  hhTrails: true,
+  hhAutoOrbit: true,
   // 17. Custom Parametric Formula Sandbox
   customX: CUSTOM_FORMULA_PRESETS[0].x,
   customY: CUSTOM_FORMULA_PRESETS[0].y,
@@ -129,21 +152,17 @@ const DEFAULT_PARAMS: SimulatorParams = {
   customA: CUSTOM_FORMULA_PRESETS[0].a,
   customB: CUSTOM_FORMULA_PRESETS[0].b,
   customAutoOrbit: true,
-  // 18. 3D Mandelbulb Raymarching Fractal
+  // 20. 3D Mandelbulb Raymarching Fractal
   mandelbulbPower: 8.0,
   mandelbulbZoom: 1.05,
   mandelbulbAutoMorph: false,
   mandelbulbAutoOrbit: true,
-  // 19. Hyperbolic Poincaré Disk
-  poincareP: 7,
-  poincareQ: 3,
-  poincareAutoDrift: true,
-  // 20. 4D Regular Polytopes
+  // 21. 4D Regular Polytopes
   polytopeType: 'tesseract',
   polytopeSpeedXW: 1.0,
   polytopeSpeedYZ: 0.75,
   polytopeAutoOrbit: true,
-  // 21. Complex Domain Coloring
+  // 22. Complex Domain Coloring
   domainPreset: 'zerosPoles',
   domainPoleX: 0.78,
   domainPoleY: 0.42,
@@ -167,9 +186,10 @@ const KEY_TO_MODE: Record<string, FormulaMode> = {
   w: 'turing',
   e: 'threebody',
   b: 'blackhole',
+  p: 'poincare',
+  o: 'poincaresection',
   c: 'custom',
   v: 'mandelbulb',
-  p: 'poincare',
   t: 'tesseract',
   d: 'domain',
 };
@@ -181,6 +201,10 @@ export function App() {
       ...DEFAULT_PARAMS,
       ...parsed.paramsPatch,
     };
+    [mergedParams.poincareP, mergedParams.poincareQ] = clampHyperbolicPQ(
+      mergedParams.poincareP,
+      mergedParams.poincareQ
+    );
     return {
       mode: (parsed.mode ?? 'zeta') as FormulaMode,
       lang: getInitialLanguage(parsed.lang),
@@ -198,7 +222,11 @@ export function App() {
   const [lang, setLang] = useState<Language>(initialBoot.lang);
   const [mode, setMode] = useState<FormulaMode>(initialBoot.mode);
   const [params, setParams] = useState<SimulatorParams>(initialBoot.params);
-  const [soundOn, setSoundOn] = useState(false);
+  const [soundOn, setSoundOn] = useState(getInitialSoundOn);
+  const soundOnRef = useRef(soundOn);
+  useEffect(() => {
+    soundOnRef.current = soundOn;
+  }, [soundOn]);
   const [micOn, setMicOn] = useState(false);
   const [micError, setMicError] = useState<string | null>(null);
   const [volume, setVolume] = useState(0.65);
@@ -297,7 +325,16 @@ export function App() {
     };
   }, [highlightedControlId]);
 
-  // Auto-Tour cycles through all 21 mathematical worlds every 14s
+  // Semantic formula colours follow the active theme (see .kc-a/.kc-b/.kc-c)
+  useEffect(() => {
+    const [a, b, c] = THEME_META[params.theme].katex;
+    const root = document.documentElement.style;
+    root.setProperty('--kc-a', a);
+    root.setProperty('--kc-b', b);
+    root.setProperty('--kc-c', c);
+  }, [params.theme]);
+
+  // Auto-Tour cycles through all 22 mathematical worlds every 14s
   useEffect(() => {
     if (!autoTour) return;
     const timer = window.setInterval(() => {
@@ -446,10 +483,35 @@ export function App() {
     }
   }, [aweCaption, handleUpdateParams, lang, mode, stopAweMoment]);
 
+  // Browsers block audio until the first user gesture: when sound is ON (the
+  // default) the engine starts on the first click, tap or key press anywhere.
+  useEffect(() => {
+    const unlock = () => {
+      window.removeEventListener('pointerdown', unlock, true);
+      window.removeEventListener('keydown', unlock, true);
+      if (soundOnRef.current) void audioRef.current?.setEnabled(true);
+    };
+    window.addEventListener('pointerdown', unlock, true);
+    window.addEventListener('keydown', unlock, true);
+    return () => {
+      window.removeEventListener('pointerdown', unlock, true);
+      window.removeEventListener('keydown', unlock, true);
+    };
+  }, []);
+
   const handleToggleSound = useCallback(async () => {
     if (!audioRef.current) return;
-    const active = await audioRef.current.toggle();
-    setSoundOn(active);
+    // Act on the state the user sees (not the engine's), so the very first
+    // click on "Sound ON" turns it off even though audio was never started.
+    const next = !soundOnRef.current;
+    soundOnRef.current = next;
+    setSoundOn(next);
+    try {
+      window.localStorage.setItem(SOUND_STORAGE_KEY, next ? 'on' : 'off');
+    } catch {
+      // Ignore storage write errors
+    }
+    await audioRef.current.setEnabled(next);
   }, []);
 
   const handleToggleMic = useCallback(async () => {
@@ -523,7 +585,6 @@ export function App() {
     (preset: CameraAnglePreset) => sceneRef.current?.setCameraPreset(preset),
     []
   );
-  const handleRecenterPoincare = useCallback(() => sceneRef.current?.recenterPoincare(), []);
   const handleJumpNextZero = useCallback(() => sceneRef.current?.jumpToNextZero(), []);
   const handleResetZeta = useCallback((t: number) => sceneRef.current?.resetZeta(t), []);
   const handleReplayEuler = useCallback(() => sceneRef.current?.replayEuler(), []);
@@ -533,6 +594,8 @@ export function App() {
   const handleResampleOrbital = useCallback(() => sceneRef.current?.resampleOrbital(), []);
   const handleReseedTuring = useCallback(() => sceneRef.current?.reseedTuring(), []);
   const handleResetThreeBody = useCallback(() => sceneRef.current?.resetThreeBody(), []);
+  const handleResetPoincareSection = useCallback(() => sceneRef.current?.resetPoincareSection(), []);
+  const handleClearPoincareSection = useCallback(() => sceneRef.current?.clearPoincareSection(), []);
 
   const handleResetLorenzDefaults = useCallback(() => {
     handleUpdateParams({ sigma: 10.0, rho: 28.0, beta: 8 / 3 });
@@ -650,6 +713,9 @@ export function App() {
         </div>
       )}
 
+      {/* Cinema Mode museum caption: the world's equation, set large, then dissolving */}
+      {cinemaMode && <CinemaCaption mode={mode} lang={lang} />}
+
       {/* Cinema Mode Minimal Exit Pill */}
       {cinemaMode && (
         <button
@@ -715,7 +781,6 @@ export function App() {
           onUpdateParams={handleUpdateParams}
           onResetCamera={handleResetCamera}
           onSetCameraPreset={handleSetCameraPreset}
-          onRecenterPoincare={handleRecenterPoincare}
           onJumpNextZero={handleJumpNextZero}
           onResetZeta={handleResetZeta}
           onReplayEuler={handleReplayEuler}
@@ -726,6 +791,8 @@ export function App() {
           onResampleOrbital={handleResampleOrbital}
           onReseedTuring={handleReseedTuring}
           onResetThreeBody={handleResetThreeBody}
+          onResetPoincareSection={handleResetPoincareSection}
+          onClearPoincareSection={handleClearPoincareSection}
           onWaveCanvasReady={handleWaveCanvasReady}
         />
 

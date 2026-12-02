@@ -64,7 +64,7 @@ export function TopNav({
 
   return (
     <header className="fixed top-3 left-3 right-3 sm:right-[336px] z-20 flex flex-col gap-1.5 pointer-events-none">
-      {/* Formula Selector Pills (Scrollable Single Row across all 21 Worlds) */}
+      {/* 22-World Horizontal Tab Bar */}
       <nav
         aria-label={ui.navAria}
         className="glass-panel rounded-2xl p-1.5 flex items-center gap-1 overflow-x-auto thin-scroll pointer-events-auto"

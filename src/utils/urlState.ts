@@ -4,8 +4,8 @@ import type { ColorTheme, FormulaMode, SimulatorParams } from '../types';
 const VALID_MODES = new Set<string>([
   'zeta', 'euler', 'lorenz', 'fourier', 'phyllotaxis', 'fractal', 'hopf',
   'chladni', 'klein', 'lissajous', 'superformula', 'pendulum',
-  'orbital', 'turing', 'threebody', 'blackhole', 'custom',
-  'mandelbulb', 'poincare', 'tesseract', 'domain',
+  'orbital', 'turing', 'threebody', 'blackhole',
+  'poincare', 'poincaresection', 'custom', 'mandelbulb', 'tesseract', 'domain',
 ]);
 
 const VALID_THEMES = new Set<string>(['cyber', 'solar', 'aurora', 'arctic']);
@@ -46,9 +46,10 @@ export function parseUrlState(): ParsedUrlState {
       ['orbM', 'orbM'],
       ['feed', 'turingFeed'],
       ['kill', 'turingKill'],
+      ['p', 'poincareP'],
+      ['q', 'poincareQ'],
+      ['E', 'hhEnergy'],
       ['power', 'mandelbulbPower'],
-      ['pp', 'poincareP'],
-      ['pq', 'poincareQ'],
     ];
 
     for (const [qKey, pKey] of numKeys) {
@@ -62,6 +63,9 @@ export function parseUrlState(): ParsedUrlState {
     }
 
     if (sp.get('split') === '1') result.paramsPatch.splitCompare = true;
+
+    const model = sp.get('model');
+    if (model === 'disk' || model === 'halfplane') result.paramsPatch.poincareModel = model;
 
     const cx = sp.get('cx');
     const cy = sp.get('cy');
@@ -102,15 +106,18 @@ export function buildShareUrl(mode: FormulaMode, lang: Language, params: Simulat
   } else if (mode === 'turing') {
     sp.set('feed', params.turingFeed.toFixed(4));
     sp.set('kill', params.turingKill.toFixed(4));
+  } else if (mode === 'poincare') {
+    sp.set('p', String(params.poincareP));
+    sp.set('q', String(params.poincareQ));
+    sp.set('model', params.poincareModel);
+  } else if (mode === 'poincaresection') {
+    sp.set('E', params.hhEnergy.toFixed(4));
   } else if (mode === 'custom') {
     sp.set('cx', params.customX);
     sp.set('cy', params.customY);
     sp.set('cz', params.customZ);
   } else if (mode === 'mandelbulb') {
     sp.set('power', params.mandelbulbPower.toFixed(2));
-  } else if (mode === 'poincare') {
-    sp.set('pp', String(params.poincareP));
-    sp.set('pq', String(params.poincareQ));
   }
   url.search = sp.toString();
   return url.toString();

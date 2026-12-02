@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react';
-import katex from 'katex';
 import { ChevronDown, ChevronUp, Sparkles, Square } from 'lucide-react';
 import { FORMULA_I18N, UI_I18N, type Language } from '../i18n/translations';
 import { FORMULA_CATALOG } from '../math/formulas';
 import { FORMULA_TERM_HINTS } from '../math/polytopesAndBeauty';
 import type { FormulaMode } from '../types';
+import { formulaRoles, renderFormula } from '../utils/katexRender';
 
 interface FormulaCardProps {
   mode: FormulaMode;
@@ -30,19 +30,15 @@ export function FormulaCard({
   const ui = UI_I18N[lang];
   const termHints = FORMULA_TERM_HINTS[mode] ?? [];
 
-  const renderedHtml = useMemo(() => {
-    return katex.renderToString(meta.latex, {
-      displayMode: true,
-      throwOnError: false,
-    });
-  }, [meta.latex]);
-
+  const renderedHtml = useMemo(() => renderFormula(meta.latex), [meta.latex]);
+  const roles = useMemo(() => formulaRoles(meta.latex), [meta.latex]);
   const activeHint = termHints.find((h) => h.symbol === hoveredSymbol);
 
   return (
     <section
       aria-label={ui.formulaCardAria}
-      className="fixed bottom-3 left-3 z-20 max-w-[calc(100vw-24px)] sm:max-w-[456px] glass-panel rounded-2xl p-4 pointer-events-auto"
+      className="fixed bottom-3 left-3 z-20 max-w-[calc(100vw-24px)] sm:max-w-[476px] glass-panel rounded-2xl p-4 pointer-events-auto"
+      style={{ ['--card-accent' as string]: meta.accentHex }}
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
@@ -83,11 +79,33 @@ export function FormulaCard({
       </div>
 
       {!collapsed && (
-        <div className="mt-2.5">
-          <div
-            className="katex-formula py-2 px-3 rounded-xl bg-black/35 border border-white/5 overflow-x-auto mb-2"
-            dangerouslySetInnerHTML={{ __html: renderedHtml }}
-          />
+        <div key={mode} className="mt-2.5 formula-enter">
+          <div className="katex-formula formula-plate thin-scroll py-2.5 px-3 rounded-xl overflow-x-auto mb-1.5">
+            <div dangerouslySetInnerHTML={{ __html: renderedHtml }} />
+          </div>
+
+          {(roles.a || roles.b || roles.c) && (
+            <div className="flex items-center gap-3 mb-2 px-1 text-[10px] tracking-wide text-slate-400">
+              {roles.a && (
+                <span className="flex items-center gap-1">
+                  <span className="legend-dot kc-dot-a" />
+                  {ui.legendVar}
+                </span>
+              )}
+              {roles.b && (
+                <span className="flex items-center gap-1">
+                  <span className="legend-dot kc-dot-b" />
+                  {ui.legendParam}
+                </span>
+              )}
+              {roles.c && (
+                <span className="flex items-center gap-1">
+                  <span className="legend-dot kc-dot-c" />
+                  {ui.legendInvariant}
+                </span>
+              )}
+            </div>
+          )}
 
           {/* Interactive Formula Symbol <-> Control Highlight Pills */}
           {termHints.length > 0 && (

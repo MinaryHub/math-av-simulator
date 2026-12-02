@@ -15,9 +15,10 @@ export type FormulaMode =
   | 'turing'
   | 'threebody'
   | 'blackhole'
+  | 'poincare'
+  | 'poincaresection'
   | 'custom'
   | 'mandelbulb'
-  | 'poincare'
   | 'tesseract'
   | 'domain';
 
@@ -27,6 +28,7 @@ export type ColorTheme = 'cyber' | 'solar' | 'aurora' | 'arctic';
 export type FourierPreset = 'heart' | 'star' | 'infinity' | 'square' | 'drawn';
 export type FractalType = 'julia' | 'mandelbrot';
 export type ThreeBodyPreset = 'figure8' | 'butterfly' | 'lagrange' | 'chaos';
+export type PoincareModel = 'disk' | 'halfplane';
 export type PolytopeType = 'tesseract' | '16cell' | '24cell';
 export type DomainPreset = 'zerosPoles' | 'essential' | 'sineLattice' | 'vortex';
 export type CameraAnglePreset = 'orbit' | 'top' | 'macro';
@@ -131,28 +133,34 @@ export interface SimulatorParams {
   bhDiskGlow: number;
   bhTilt: number;
   bhAutoOrbit: boolean;
-  // 17. Custom Parametric Formula Sandbox
+  // 17. Poincaré Disk · Hyperbolic {p,q} Tiling
+  poincareP: number;
+  poincareQ: number;
+  poincareModel: PoincareModel;
+  poincareFlow: boolean;
+  // 18. Poincaré Section · Hénon–Heiles
+  hhEnergy: number;
+  hhOrbits: number;
+  hhTrails: boolean;
+  hhAutoOrbit: boolean;
+  // 19. Custom Parametric Formula Sandbox
   customX: string;
   customY: string;
   customZ: string;
   customA: number;
   customB: number;
   customAutoOrbit: boolean;
-  // 18. 3D Mandelbulb Raymarching Fractal
+  // 20. 3D Mandelbulb Raymarching Fractal
   mandelbulbPower: number;
   mandelbulbZoom: number;
   mandelbulbAutoMorph: boolean;
   mandelbulbAutoOrbit: boolean;
-  // 19. Hyperbolic Poincaré Disk (Escher Tessellation)
-  poincareP: number;
-  poincareQ: number;
-  poincareAutoDrift: boolean;
-  // 20. 4D Regular Polytopes (Tesseract / 16-Cell / 24-Cell)
+  // 21. 4D Regular Polytopes (Tesseract / 16-Cell / 24-Cell)
   polytopeType: PolytopeType;
   polytopeSpeedXW: number;
   polytopeSpeedYZ: number;
   polytopeAutoOrbit: boolean;
-  // 21. Complex Domain Coloring & Conformal Mapping
+  // 22. Complex Domain Coloring & Conformal Mapping
   domainPreset: DomainPreset;
   domainPoleX: number;
   domainPoleY: number;

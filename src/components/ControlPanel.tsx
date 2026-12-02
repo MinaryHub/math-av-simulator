@@ -22,7 +22,7 @@ import {
   LISSAJOUS_PRESETS,
   SUPERFORMULA_PRESETS,
 } from '../math/formulas';
-import { POINCARE_PRESETS } from '../math/polytopesAndBeauty';
+import { HH_ENERGY_PRESETS, isHyperbolicPQ, pqGeometry, POINCARE_PRESETS } from '../math/poincare';
 import { ORBITAL_PRESETS, TURING_PRESETS } from '../math/quantumAndPhysics';
 import { THEME_META } from '../three/shaders';
 import type {
@@ -64,7 +64,6 @@ interface ControlPanelProps {
   onUpdateParams: (next: Partial<SimulatorParams>) => void;
   onResetCamera: () => void;
   onSetCameraPreset: (preset: CameraAnglePreset) => void;
-  onRecenterPoincare: () => void;
   onJumpNextZero: () => void;
   onResetZeta: (t: number) => void;
   onReplayEuler: () => void;
@@ -75,6 +74,8 @@ interface ControlPanelProps {
   onResampleOrbital: () => void;
   onReseedTuring: () => void;
   onResetThreeBody: () => void;
+  onResetPoincareSection: () => void;
+  onClearPoincareSection: () => void;
   onWaveCanvasReady: (canvas: HTMLCanvasElement | null) => void;
 }
 
@@ -109,7 +110,6 @@ export function ControlPanel({
   onUpdateParams,
   onResetCamera,
   onSetCameraPreset,
-  onRecenterPoincare,
   onJumpNextZero,
   onResetZeta,
   onReplayEuler,
@@ -120,6 +120,8 @@ export function ControlPanel({
   onResampleOrbital,
   onReseedTuring,
   onResetThreeBody,
+  onResetPoincareSection,
+  onClearPoincareSection,
   onWaveCanvasReady,
 }: ControlPanelProps) {
   const waveRef = useRef<HTMLCanvasElement | null>(null);
@@ -142,12 +144,14 @@ export function ControlPanel({
       : mode === 'turing'
         ? ui.dragPaintHint
         : mode === 'poincare'
-          ? ui.dragHyperbolicHint
+          ? ui.dragMobiusHint
           : mode === 'domain'
             ? ui.dragPoleHint
             : mode === 'fractal'
               ? ui.dragPanZoom
               : ui.dragRotateZoom;
+
+  const pcGeom = pqGeometry(params.poincareP, params.poincareQ);
 
   return (
     <>
@@ -1757,6 +1761,203 @@ export function ControlPanel({
           </div>
         )}
 
+        {/* 18. POINCARÉ DISK · HYPERBOLIC {p,q} TILING */}
+        {mode === 'poincare' && (
+          <div className="flex flex-col gap-3">
+            <div className="grid grid-cols-3 gap-1.5">
+              {POINCARE_PRESETS.map((pr) => {
+                const active = params.poincareP === pr.p && params.poincareQ === pr.q;
+                return (
+                  <button
+                    key={`${pr.p}-${pr.q}`}
+                    type="button"
+                    onClick={() => onUpdateParams({ poincareP: pr.p, poincareQ: pr.q })}
+                    className={`glass-btn py-1.5 px-2 rounded-lg text-xs font-serif italic cursor-pointer ${
+                      active ? 'tab-active' : 'text-slate-300'
+                    }`}
+                  >
+                    {`{${pr.p}, ${pr.q}}`}
+                  </button>
+                );
+              })}
+            </div>
+
+            {(
+              [
+                ['poincareP', ui.pcP, params.poincareP, 'text-indigo-300', 'cyber-slider'],
+                ['poincareQ', ui.pcQ, params.poincareQ, 'text-[#FF2A85]', 'cyber-slider magenta'],
+              ] as const
+            ).map(([key, label, value, color, cls]) => (
+              <div key={key} className="flex flex-col gap-1">
+                <div className="flex justify-between text-xs">
+                  <span className="text-slate-300">{label}</span>
+                  <span className={`font-mono tabular-nums ${color}`}>{value}</span>
+                </div>
+                <input
+                  id={key === 'poincareP' ? 'slider-poincare-p' : undefined}
+                  type="range"
+                  min={3}
+                  max={12}
+                  step={1}
+                  value={value}
+                  onChange={(e) => {
+                    const v = parseInt(e.target.value, 10);
+                    const p = key === 'poincareP' ? v : params.poincareP;
+                    const q = key === 'poincareQ' ? v : params.poincareQ;
+                    // Keep the tiling hyperbolic: nudge the other index if needed
+                    if (isHyperbolicPQ(p, q)) onUpdateParams({ [key]: v });
+                    else if (key === 'poincareP') {
+                      let qq = q;
+                      while (!isHyperbolicPQ(p, qq) && qq < 12) qq++;
+                      onUpdateParams({ poincareP: p, poincareQ: qq });
+                    } else {
+                      let pp = p;
+                      while (!isHyperbolicPQ(pp, q) && pp < 12) pp++;
+                      onUpdateParams({ poincareP: pp, poincareQ: q });
+                    }
+                  }}
+                  className={cls}
+                />
+              </div>
+            ))}
+            <p className="text-[10px] text-slate-400 -mt-1.5">{ui.pcRule}</p>
+
+            <div className="grid grid-cols-2 gap-1.5 text-[11px] font-mono tabular-nums text-slate-400">
+              <span className="rounded-lg bg-black/25 border border-white/5 px-2 py-1">
+                ∠ <strong className="text-indigo-200">{pcGeom.interiorDeg.toFixed(1)}°</strong>
+              </span>
+              <span className="rounded-lg bg-black/25 border border-white/5 px-2 py-1">
+                A <strong className="text-amber-200">{pcGeom.areaOverPi.toFixed(3)}π</strong>
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-1.5">
+              {(['disk', 'halfplane'] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => onUpdateParams({ poincareModel: m })}
+                  className={`glass-btn py-1.5 px-2 rounded-lg text-xs cursor-pointer ${
+                    params.poincareModel === m ? 'tab-active' : 'text-slate-300'
+                  }`}
+                >
+                  {m === 'disk' ? ui.pcModelDisk : ui.pcModelHalf}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex items-center justify-between gap-2">
+              <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={params.poincareFlow}
+                  onChange={(e) => onUpdateParams({ poincareFlow: e.target.checked })}
+                  className="accent-indigo-400 w-3.5 h-3.5 cursor-pointer"
+                />
+                <span>{ui.pcFlow}</span>
+              </label>
+              <button
+                type="button"
+                onClick={onResetCamera}
+                className="glass-btn py-1 px-2.5 rounded-lg text-xs text-indigo-300 cursor-pointer"
+              >
+                {ui.pcRecentre}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* 19. POINCARÉ SECTION · HÉNON–HEILES */}
+        {mode === 'poincaresection' && (
+          <div className="flex flex-col gap-3">
+            <div className="grid grid-cols-3 gap-1.5">
+              {HH_ENERGY_PRESETS.map((pr) => (
+                <button
+                  key={pr.key}
+                  type="button"
+                  onClick={() => onUpdateParams({ hhEnergy: pr.e })}
+                  className={`glass-btn py-1.5 px-1.5 rounded-lg text-[11px] cursor-pointer ${
+                    Math.abs(params.hhEnergy - pr.e) < 0.0006 ? 'tab-active' : 'text-slate-300'
+                  }`}
+                >
+                  {ui.hhPresets[pr.key]}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <div className="flex justify-between text-xs">
+                <span className="text-slate-300">{ui.hhEnergy}</span>
+                <span className="font-mono tabular-nums text-lime-300">
+                  {params.hhEnergy.toFixed(4)}{' '}
+                  <span className="text-slate-500">({(params.hhEnergy * 6).toFixed(2)}·⅙)</span>
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0.02}
+                max={0.1655}
+                step={0.0005}
+                value={params.hhEnergy}
+                onChange={(e) => onUpdateParams({ hhEnergy: parseFloat(e.target.value) })}
+                className="cyber-slider magenta"
+              />
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <div className="flex justify-between text-xs">
+                <span className="text-slate-300">{ui.hhOrbits}</span>
+                <span className="font-mono tabular-nums text-[#00F2FE]">{params.hhOrbits}</span>
+              </div>
+              <input
+                type="range"
+                min={8}
+                max={48}
+                step={4}
+                value={params.hhOrbits}
+                onChange={(e) => onUpdateParams({ hhOrbits: parseInt(e.target.value, 10) })}
+                className="cyber-slider"
+              />
+            </div>
+
+            <label className="flex items-center justify-between text-xs text-slate-300 cursor-pointer">
+              <span>{ui.hhTrails}</span>
+              <input
+                type="checkbox"
+                checked={params.hhTrails}
+                onChange={(e) => onUpdateParams({ hhTrails: e.target.checked })}
+                className="accent-lime-400 w-4 h-4 cursor-pointer"
+              />
+            </label>
+            <label className="flex items-center justify-between text-xs text-slate-300 cursor-pointer">
+              <span>{ui.autoOrbit}</span>
+              <input
+                type="checkbox"
+                checked={params.hhAutoOrbit}
+                onChange={(e) => onUpdateParams({ hhAutoOrbit: e.target.checked })}
+                className="accent-lime-400 w-4 h-4 cursor-pointer"
+              />
+            </label>
+
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={onClearPoincareSection}
+                className="glass-btn py-1 px-2.5 rounded-lg text-xs text-slate-200 cursor-pointer"
+              >
+                {ui.hhClear}
+              </button>
+              <button
+                type="button"
+                onClick={onResetPoincareSection}
+                className="glass-btn py-1 px-2.5 rounded-lg text-xs text-lime-300 cursor-pointer"
+              >
+                {ui.hhReseed}
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* 17. CUSTOM PARAMETRIC FORMULA SANDBOX */}
         {mode === 'custom' && (
           <div className="flex flex-col gap-2.5">
@@ -1924,78 +2125,6 @@ export function ControlPanel({
                 className="accent-[#00F2FE] w-4 h-4 cursor-pointer"
               />
             </label>
-          </div>
-        )}
-
-        {/* 19. HYPERBOLIC POINCARÉ DISK */}
-        {mode === 'poincare' && (
-          <div className="flex flex-col gap-3">
-            <div className="grid grid-cols-2 gap-1.5">
-              {POINCARE_PRESETS.map((pr) => (
-                <button
-                  key={pr.label}
-                  type="button"
-                  onClick={() => onUpdateParams({ poincareP: pr.p, poincareQ: pr.q })}
-                  className={`glass-btn py-1.5 px-2 rounded-lg text-xs font-mono cursor-pointer ${
-                    params.poincareP === pr.p && params.poincareQ === pr.q ? 'tab-active' : 'text-slate-200'
-                  }`}
-                >
-                  {pr.label}
-                </button>
-              ))}
-            </div>
-
-            <div className="flex flex-col gap-1">
-              <div className="flex justify-between text-xs">
-                <span className="text-slate-300">{ui.poincareP}</span>
-                <span className="font-mono tabular-nums text-teal-300">{params.poincareP}</span>
-              </div>
-              <input
-                id="slider-poincare-p"
-                type="range"
-                min={4}
-                max={9}
-                step={1}
-                value={params.poincareP}
-                onChange={(e) => onUpdateParams({ poincareP: parseInt(e.target.value, 10) })}
-                className="cyber-slider"
-              />
-            </div>
-
-            <div className="flex flex-col gap-1">
-              <div className="flex justify-between text-xs">
-                <span className="text-slate-300">{ui.poincareQ}</span>
-                <span className="font-mono tabular-nums text-[#FF2A85]">{params.poincareQ}</span>
-              </div>
-              <input
-                type="range"
-                min={3}
-                max={7}
-                step={1}
-                value={params.poincareQ}
-                onChange={(e) => onUpdateParams({ poincareQ: parseInt(e.target.value, 10) })}
-                className="cyber-slider magenta"
-              />
-            </div>
-
-            <div className="flex items-center justify-between gap-2">
-              <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={params.poincareAutoDrift}
-                  onChange={(e) => onUpdateParams({ poincareAutoDrift: e.target.checked })}
-                  className="accent-teal-400 w-3.5 h-3.5 cursor-pointer"
-                />
-                <span>{ui.poincareAutoDrift}</span>
-              </label>
-              <button
-                type="button"
-                onClick={onRecenterPoincare}
-                className="glass-btn py-1 px-2.5 rounded-lg text-xs text-teal-300 cursor-pointer"
-              >
-                {ui.poincareCenterBtn}
-              </button>
-            </div>
           </div>
         )}
 
