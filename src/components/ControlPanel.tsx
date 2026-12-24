@@ -22,6 +22,7 @@ import {
   LISSAJOUS_PRESETS,
   SUPERFORMULA_PRESETS,
 } from '../math/formulas';
+import { clampMaskitTrace, LIMIT_SET_PRESETS, LIMIT_TRACE_IM_RANGE, LIMIT_TRACE_RE_RANGE } from '../math/kleinian';
 import { HH_ENERGY_PRESETS, isHyperbolicPQ, pqGeometry, POINCARE_PRESETS } from '../math/poincare';
 import { ORBITAL_PRESETS, TURING_PRESETS } from '../math/quantumAndPhysics';
 import { THEME_META } from '../three/shaders';
@@ -137,6 +138,11 @@ export function ControlPanel({
     Math.abs(xRatio - 1) < 0.008
       ? `π (${params.eulerX.toFixed(3)})`
       : `${xRatio.toFixed(2)}π (${params.eulerX.toFixed(2)})`;
+
+  const setLimitTrace = (re: number, im: number) => {
+    const [limitTraceRe, limitTraceIm] = clampMaskitTrace(re, im);
+    onUpdateParams({ limitTraceRe, limitTraceIm, limitAutoMorph: false });
+  };
 
   const navHint =
     mode === 'fourier' && params.fourierDrawMode
@@ -2125,6 +2131,103 @@ export function ControlPanel({
                 className="accent-[#00F2FE] w-4 h-4 cursor-pointer"
               />
             </label>
+          </div>
+        )}
+
+        {/* 23. LIMIT SET OF A KLEINIAN GROUP */}
+        {mode === 'limitset' && (
+          <div className="flex flex-col gap-3">
+            <div className="grid grid-cols-2 gap-1.5">
+              {LIMIT_SET_PRESETS.map(({ id, re, im }) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => onUpdateParams({ limitTraceRe: re, limitTraceIm: im, limitAutoMorph: false })}
+                  className={`glass-btn py-1 px-2 rounded-lg text-[11px] cursor-pointer ${
+                    !params.limitAutoMorph &&
+                    Math.abs(params.limitTraceRe - re) < 0.003 &&
+                    Math.abs(params.limitTraceIm - im) < 0.003
+                      ? 'tab-active'
+                      : 'text-slate-200'
+                  }`}
+                >
+                  {ui.limitPresets[id]}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <div className="flex justify-between text-xs">
+                <span className="text-slate-300">{ui.limitTraceRe}</span>
+                <span className="font-mono tabular-nums text-[#00F2FE]">{params.limitTraceRe.toFixed(3)}</span>
+              </div>
+              <input
+                id="slider-limit-re"
+                type="range"
+                min={LIMIT_TRACE_RE_RANGE[0]}
+                max={LIMIT_TRACE_RE_RANGE[1]}
+                step={0.002}
+                value={params.limitTraceRe}
+                onChange={(e) => setLimitTrace(parseFloat(e.target.value), params.limitTraceIm)}
+                className="cyber-slider"
+              />
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <div className="flex justify-between text-xs">
+                <span className="text-slate-300">{ui.limitTraceIm}</span>
+                <span className="font-mono tabular-nums text-[#FF2A85]">{params.limitTraceIm.toFixed(3)}</span>
+              </div>
+              <input
+                id="slider-limit-im"
+                type="range"
+                min={LIMIT_TRACE_IM_RANGE[0]}
+                max={LIMIT_TRACE_IM_RANGE[1]}
+                step={0.005}
+                value={params.limitTraceIm}
+                onChange={(e) => setLimitTrace(params.limitTraceRe, parseFloat(e.target.value))}
+                className="cyber-slider magenta"
+              />
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <div className="flex justify-between text-xs">
+                <span className="text-slate-300">{ui.limitZoom}</span>
+                <span className="font-mono tabular-nums text-[#00F2FE]">{params.limitZoom.toFixed(2)}×</span>
+              </div>
+              <input
+                id="slider-limit-zoom"
+                type="range"
+                min={0.6}
+                max={6}
+                step={0.05}
+                value={params.limitZoom}
+                onChange={(e) => onUpdateParams({ limitZoom: parseFloat(e.target.value) })}
+                className="cyber-slider"
+              />
+            </div>
+
+            <label className="flex items-center justify-between text-xs text-slate-300 cursor-pointer">
+              <span>{ui.limitAutoMorph}</span>
+              <input
+                type="checkbox"
+                checked={params.limitAutoMorph}
+                onChange={(e) => onUpdateParams({ limitAutoMorph: e.target.checked })}
+                className="accent-amber-300 w-4 h-4 cursor-pointer"
+              />
+            </label>
+
+            <label className="flex items-center justify-between text-xs text-slate-300 cursor-pointer">
+              <span>{ui.autoOrbit}</span>
+              <input
+                type="checkbox"
+                checked={params.limitAutoOrbit}
+                onChange={(e) => onUpdateParams({ limitAutoOrbit: e.target.checked })}
+                className="accent-[#00F2FE] w-4 h-4 cursor-pointer"
+              />
+            </label>
+
+            <p className="text-[10px] text-slate-400">{ui.limitDevelopHint}</p>
           </div>
         )}
 

@@ -10,6 +10,7 @@ import { TopNav } from './components/TopNav';
 import { FORMULA_I18N, UI_I18N, type Language } from './i18n/translations';
 import { CUSTOM_FORMULA_PRESETS } from './math/expressionParser';
 import { ALL_MODES, FORMULA_CATALOG, GOLDEN_ANGLE_DEG } from './math/formulas';
+import { clampMaskitTrace } from './math/kleinian';
 import { clampHyperbolicPQ } from './math/poincare';
 import { MathScene } from './three/MathScene';
 import { THEME_META } from './three/shaders';
@@ -167,6 +168,12 @@ const DEFAULT_PARAMS: SimulatorParams = {
   domainPoleX: 0.78,
   domainPoleY: 0.42,
   domainAutoOrbit: true,
+  // 23. Limit Set of a Kleinian Group
+  limitTraceRe: Math.sqrt(3),
+  limitTraceIm: 0,
+  limitZoom: 1.0,
+  limitAutoMorph: false,
+  limitAutoOrbit: true,
 };
 
 const KEY_TO_MODE: Record<string, FormulaMode> = {
@@ -192,6 +199,7 @@ const KEY_TO_MODE: Record<string, FormulaMode> = {
   v: 'mandelbulb',
   t: 'tesseract',
   d: 'domain',
+  k: 'limitset',
 };
 
 export function App() {
@@ -204,6 +212,10 @@ export function App() {
     [mergedParams.poincareP, mergedParams.poincareQ] = clampHyperbolicPQ(
       mergedParams.poincareP,
       mergedParams.poincareQ
+    );
+    [mergedParams.limitTraceRe, mergedParams.limitTraceIm] = clampMaskitTrace(
+      mergedParams.limitTraceRe,
+      mergedParams.limitTraceIm
     );
     return {
       mode: (parsed.mode ?? 'zeta') as FormulaMode,
@@ -218,6 +230,7 @@ export function App() {
   const audioRef = useRef<GenerativeAudioEngine | null>(null);
   const aweTimersRef = useRef<number[]>([]);
   const aweRafRef = useRef<number>(0);
+  const awePausedRef = useRef(false); // an Awe Moment froze time and must release it
 
   const [lang, setLang] = useState<Language>(initialBoot.lang);
   const [mode, setMode] = useState<FormulaMode>(initialBoot.mode);
@@ -258,6 +271,11 @@ export function App() {
     if (aweRafRef.current) {
       cancelAnimationFrame(aweRafRef.current);
       aweRafRef.current = 0;
+    }
+    if (awePausedRef.current) {
+      awePausedRef.current = false;
+      sceneRef.current?.updateParams({ paused: false });
+      setParams((prev) => ({ ...prev, paused: false }));
     }
     setAweCaption(null);
   }, []);
@@ -334,7 +352,7 @@ export function App() {
     root.setProperty('--kc-c', c);
   }, [params.theme]);
 
-  // Auto-Tour cycles through all 22 mathematical worlds every 14s
+  // Auto-Tour cycles through all 23 mathematical worlds every 14s
   useEffect(() => {
     if (!autoTour) return;
     const timer = window.setInterval(() => {
@@ -469,6 +487,47 @@ export function App() {
       handleUpdateParams({ theme: 'solar', bhAutoOrbit: true, bhDiskGlow: 1.5, paused: false });
       sceneRef.current?.setCameraPreset('macro');
       schedule(7500, stopAweMoment);
+    } else if (mode === 'limitset') {
+      setAweCaption(
+        ko
+          ? '📿 t = √3 — 진주가 여섯 개씩 닫힌 고리를 이루는 왕관'
+          : '📿 t = √3 — a crown whose pearls close into rings of six'
+      );
+      handleUpdateParams({ limitAutoMorph: false, limitAutoOrbit: true, limitZoom: 1, paused: false });
+      const startTs = performance.now();
+      let act = 0;
+      const tick = (now: number) => {
+        const s = (now - startTs) / 1000;
+        const open = Math.min(1, Math.max(0, (s - 1.2) / 5));
+        const curl = Math.min(1, Math.max(0, (s - 6.4) / 5));
+        const ease = (u: number) => u * u * (3 - 2 * u);
+        const [limitTraceRe, limitTraceIm] = clampMaskitTrace(
+          Math.sqrt(3) + (2 - Math.sqrt(3)) * ease(open) - 0.07 * ease(curl),
+          0.08 * ease(curl)
+        );
+        handleUpdateParams({ limitTraceRe, limitTraceIm });
+        if (act === 0 && open >= 1) {
+          act = 1;
+          setAweCaption(
+            ko
+              ? '✨ t = 2 — 고리의 두 끝이 끝없이 다가가지만, 오직 극한에서만 만납니다'
+              : '✨ t = 2 — the two ends of each ring approach forever and meet only in the limit'
+          );
+        }
+        if (curl < 1) {
+          aweRafRef.current = requestAnimationFrame(tick);
+        } else {
+          setAweCaption(
+            ko
+              ? '🌙 멈춤 — 빛이 한 겹씩 쌓이며 극한집합이 현상됩니다'
+              : '🌙 Stillness — light gathers, layer by layer, and the limit set develops'
+          );
+          awePausedRef.current = true;
+          handleUpdateParams({ paused: true });
+          schedule(9000, stopAweMoment);
+        }
+      };
+      aweRafRef.current = requestAnimationFrame(tick);
     } else {
       setAweCaption(
         ko

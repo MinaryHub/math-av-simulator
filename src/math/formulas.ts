@@ -612,6 +612,15 @@ export const FORMULA_CATALOG: Record<FormulaMode, FormulaMeta> = {
     latex: String.raw`\cc{w} = f(\ca{z}) = |f(\ca{z})|\,e^{i\arg f(\ca{z})}, \qquad \text{Hue} = \cb{\arg f(\ca{z})}`,
     meaning: '',
   },
+  limitset: {
+    id: 'limitset',
+    shortKey: 'K',
+    tabLabel: 'Limit Set',
+    title: 'Limit Set · Indra’s Pearls',
+    accentHex: '#F5C26B',
+    latex: String.raw`\begin{aligned} \cc{\Lambda(G)} &= \Bigl\{ \lim_{k\to\infty} g_k(\ca{z}) \;:\; g_k \in G = \langle a, b\rangle \ \text{distinct} \Bigr\} \\ a(\ca{z}) &= i\,\cb{t_a} + \frac{1}{\ca{z}}, \qquad b(\ca{z}) = \ca{z} + 2, \qquad \operatorname{tr}[a,b] = \cc{-2} \end{aligned}`,
+    meaning: '',
+  },
 };
 
 export const ALL_MODES: FormulaMode[] = [
@@ -637,6 +646,7 @@ export const ALL_MODES: FormulaMode[] = [
   'mandelbulb',
   'tesseract',
   'domain',
+  'limitset',
 ];
 
 

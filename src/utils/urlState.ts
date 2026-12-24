@@ -5,7 +5,7 @@ const VALID_MODES = new Set<string>([
   'zeta', 'euler', 'lorenz', 'fourier', 'phyllotaxis', 'fractal', 'hopf',
   'chladni', 'klein', 'lissajous', 'superformula', 'pendulum',
   'orbital', 'turing', 'threebody', 'blackhole',
-  'poincare', 'poincaresection', 'custom', 'mandelbulb', 'tesseract', 'domain',
+  'poincare', 'poincaresection', 'custom', 'mandelbulb', 'tesseract', 'domain', 'limitset',
 ]);
 
 const VALID_THEMES = new Set<string>(['cyber', 'solar', 'aurora', 'arctic']);
@@ -50,6 +50,8 @@ export function parseUrlState(): ParsedUrlState {
       ['q', 'poincareQ'],
       ['E', 'hhEnergy'],
       ['power', 'mandelbulbPower'],
+      ['tRe', 'limitTraceRe'],
+      ['tIm', 'limitTraceIm'],
     ];
 
     for (const [qKey, pKey] of numKeys) {
@@ -118,6 +120,9 @@ export function buildShareUrl(mode: FormulaMode, lang: Language, params: Simulat
     sp.set('cz', params.customZ);
   } else if (mode === 'mandelbulb') {
     sp.set('power', params.mandelbulbPower.toFixed(2));
+  } else if (mode === 'limitset') {
+    sp.set('tRe', params.limitTraceRe.toFixed(4));
+    sp.set('tIm', params.limitTraceIm.toFixed(4));
   }
   url.search = sp.toString();
   return url.toString();
