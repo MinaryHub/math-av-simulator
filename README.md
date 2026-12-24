@@ -1,6 +1,6 @@
 # Mathematical Cosmos — 3D Audio-Visual Simulator
 
-An interactive 3D WebGL (Three.js `ShaderMaterial`, `BufferGeometry`, `AfterimagePass`, `UnrealBloomPass` & GPU FBO Ping-Pong) and Web Audio API generative sound studio visualizing **22 timeless mathematical & physics worlds** at 60fps+ — featuring **Semantic Equation Colouring**, **Typeset In-Scene KaTeX Labels**, **Cinema Mode Equation Plaques**, **Draw-to-Fourier**, **Mandelbrot ↔ Julia Linked Minimap**, **Guided Awe Moments**, **Split-Screen A | B Comparison Curtain**, **Long-Exposure Silk Trails**, **Museum Gallery Poster Export**, **Shift Bullet-Time**, **4 Color Themes**, **Mic VJ FFT Audio**, and instant **English / 한국어** switching (`EN / 한`, shortcut `L`).
+An interactive 3D WebGL (Three.js `ShaderMaterial`, `BufferGeometry`, `AfterimagePass`, `UnrealBloomPass` & GPU FBO Ping-Pong) and Web Audio API generative sound studio visualizing **23 timeless mathematical & physics worlds** at 60fps+ — featuring **Semantic Equation Colouring**, **Typeset In-Scene KaTeX Labels**, **Cinema Mode Equation Plaques**, **Draw-to-Fourier**, **Mandelbrot ↔ Julia Linked Minimap**, **Guided Awe Moments**, **Split-Screen A | B Comparison Curtain**, **Long-Exposure Silk Trails**, **Museum Gallery Poster Export**, **Shift Bullet-Time**, **4 Color Themes**, **Mic VJ FFT Audio**, and instant **English / 한국어** switching (`EN / 한`, shortcut `L`).
 
 <p align="center">
   <img src="./screenshots/demo-showcase.gif" alt="Mathematical Cosmos Demo Showcase" width="100%" />
@@ -16,7 +16,12 @@ An interactive 3D WebGL (Three.js `ShaderMaterial`, `BufferGeometry`, `Afterimag
 
 ---
 
-## 22 Interactive Mathematical & Physics Worlds
+## 23 Interactive Mathematical & Physics Worlds
+
+| 23. Limit Set of a Kleinian Group · Indra's Pearls (`K`) | …with a twist: $t_a = 1.93 + 0.08i$ |
+| :---: | :---: |
+| ![Limit Set Crown](./screenshots/23-limit-set.png) | ![Limit Set Spiral](./screenshots/24-limit-set-spiral.png) |
+| Two Möbius maps $a(z) = i\,t_a + \tfrac1z$ and $b(z) = z + 2$ composed forever: every pearl is the exact Möbius image of every other, and the gold dust between them is the limit set $\Lambda(G)$ | Leaving the real axis opens the rings, and chains of pearls curl into spirals. Pause and the picture **develops**: 96 jittered exposures averaged in linear light |
 
 | 1. Riemann Zeta $\zeta(\tfrac{1}{2}+it)$ (`1`) | 2. Euler Identity Taylor Series $e^{ix}$ (`2`) |
 | :---: | :---: |
@@ -82,6 +87,13 @@ An interactive 3D WebGL (Three.js `ShaderMaterial`, `BufferGeometry`, `Afterimag
 
 ## Visual Beauty, Mathematical Typography & Creator Suite
 
+- **The Limit Set, up close**:
+  - **Exact pearls**: every generator is conformal, so the group word that carries a point home also carries back the pearl's exact normal and curvature. Pearls stay perfectly round at any zoom, and curvature gives each one its own colour
+  - **Gilded fundamental domains**: the gold inlay is the wall of the group's own fundamental domains, not a texture
+  - **Darkroom rendering**: while the view moves, resolution adapts to the GPU; when it holds still, area light and sub-pixel position are resampled for up to 96 exposures, after which the raymarcher idles
+  - **Melody from the group**: a random walk through the words of $\langle a, b\rangle$ picks every note
+  - Trace space presets at $t_a = \varphi$ (rings of 5), $\sqrt3$ (rings of 6), $2$ (the two ends of a ring meet only in the limit) and a spiral, plus a slow automatic loop through them
+
 - **Mathematical Typography & Storytelling**:
   - **Semantic Equation Colouring**: every KaTeX formula marks its roles — the live **variable** you watch move, the tunable **parameter**, and the **invariant / result** — in three theme-aware hues with a small legend
   - **Typeset In-Scene Labels**: a TeX-flavoured canvas typesetter renders HUD labels in KaTeX fonts with true superscripts, subscripts and math italics (e.g. $e^{i\pi} = -1$, $\zeta(\tfrac12 + 14.135i) = 0$, $p_y$)
@@ -93,13 +105,14 @@ An interactive 3D WebGL (Three.js `ShaderMaterial`, `BufferGeometry`, `Afterimag
   - **Interactive Formula Symbol Linking**: Hover or click mathematical symbol pills ($\sigma, \rho, \beta, m_3, r_s, \{p,q\}$) in the Formula Card to illuminate their matching parameter sliders with plain-language intuition
   - **Split-Screen `A | B` Comparison (`X`)**: Native WebGL scissor curtain comparing Order vs Chaos, Golden vs Off-angle, Mandelbrot vs Julia, `{7,3}` vs `{5,4}`, and Themes side by side
 - **Museum Optics & Export**:
+  - **Film finish on every world**: 4× MSAA for lines and points, a hue-preserving highlight roll-off after the bloom, and one-step dithering that removes banding from dark gradients
   - **Long-Exposure Silk Trails (`AfterimagePass`)** + **HDR Unreal Bloom** + **4 Color Themes** (`Cyber`, `Solar`, `Aurora`, `Arctic`)
   - **Shift Bullet-Time (`0.18×`)** & **3 Camera Angle Presets** (`Orbit`, `Top Mandala`, `Macro`)
   - **Museum Gallery Poster Export (`Poster`)**: 1600×2000 archival framed PNG print with artwork, title, live formula signature & curatorial notes — alongside **HD PNG Snapshot**, **60fps WebM Recorder**, **Shareable URL**, **Auto-Tour**, and **Cinema Mode (`H` / `Esc`)**
 - **Generative Web Audio (Sound ON by default) + Mic VJ**:
   - Arms automatically on first user gesture (with explicit OFF persisted in `localStorage`)
   - 3 polyphonic timbres (**Piano Bell**, **Crystal Harp**, **Space Pad**) constrained to **Lydian** / **Pentatonic** scales with 3.4s stereo hall reverb + live LPF cutoff & real-time **Mic VJ FFT** pulse reactivity
-- **Keyboard Shortcuts**: `1`–`9`, `0`, `-`, `=`, `Q`, `W`, `E`, `B`, `P`, `O`, `C`, `V`, `T`, `D` (22 worlds) · `Space` (play/pause) · `Shift` (hold for Bullet-Time) · `X` (Split `A | B`) · `R` (reset camera) · `M` (sound) · `L` (EN/한) · `H` / `Esc` (Cinema Mode)
+- **Keyboard Shortcuts**: `1`–`9`, `0`, `-`, `=`, `Q`, `W`, `E`, `B`, `P`, `O`, `C`, `V`, `T`, `D`, `K` (23 worlds) · `Space` (play/pause) · `Shift` (hold for Bullet-Time) · `X` (Split `A | B`) · `R` (reset camera) · `M` (sound) · `L` (EN/한) · `H` / `Esc` (Cinema Mode)
 
 ---
 

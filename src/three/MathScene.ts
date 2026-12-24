@@ -5,7 +5,6 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { CopyShader } from 'three/examples/jsm/shaders/CopyShader.js';
 import type { GenerativeAudioEngine } from '../audio/GenerativeAudioEngine';
 import type { Language } from '../i18n/translations';
 import { compileMathExpression, type CompiledExpr } from '../math/expressionParser';
@@ -33,6 +32,7 @@ import {
   stepThreeBodyVerlet,
   type BodyState,
 } from '../math/quantumAndPhysics';
+import { clampMaskitTrace, limitSetBreath, LimitSetWalk } from '../math/kleinian';
 import {
   clampHyperbolicPQ,
   HH_ESCAPE_ENERGY,
@@ -53,11 +53,13 @@ import type {
   ZeroEvent,
 } from '../types';
 import { drawHudMath, preloadHudMathFonts } from './hudMath';
+import { LimitSetRenderer, type LimitSetView } from './LimitSetRenderer';
 import {
   BLACKHOLE_FRAG,
   DOMAIN_COLORING_FRAG,
   FRACTAL_FRAG,
   FULLSCREEN_VERT,
+  GRADE_SHADER,
   MANDELBULB_FRAG,
   PARTICLE_FRAG,
   PARTICLE_VERT,
@@ -177,6 +179,8 @@ const HH_SCALE = 4.4;
 const HH_Y_CENTER = 0.18;
 const MAX_RIPPLE_RINGS = 18;
 const RIPPLE_SEGMENTS = 64;
+const COMPOSER_MSAA = 4;
+const LIMIT_BREATH_SECONDS = 64;
 
 export class MathScene {
   private container: HTMLElement;
@@ -193,6 +197,7 @@ export class MathScene {
   private renderPass!: RenderPass;
   private afterimagePass!: AfterimagePass;
   private bloomPass!: UnrealBloomPass;
+  private gradePass!: ShaderPass;
   private clearAfterimageNextFrame = false;
 
   // Dedicated fullscreen orthographic passes (Fractals, Black Hole, Turing FBO, Mandelbulb, Poincaré, Domain)
@@ -213,6 +218,7 @@ export class MathScene {
   private mandelbulbMat!: THREE.ShaderMaterial;
   private domainScene = new THREE.Scene();
   private domainMat!: THREE.ShaderMaterial;
+  private limitSet!: LimitSetRenderer;
 
   // WebM Video Recorder state
   private mediaRecorder: MediaRecorder | null = null;
@@ -435,6 +441,20 @@ export class MathScene {
   private tbChaosTrailGeos: THREE.BufferGeometry[] = [];
   private tbChaosStarGeo!: THREE.BufferGeometry;
 
+  // 23. Kleinian limit set interactive state
+  private lsYaw = 0.5;
+  private lsPitch = 0.35;
+  private lsWheelMult = 1.0;
+  private lsDragActive = false;
+  private lsLastPtrX = 0;
+  private lsLastPtrY = 0;
+  private lsBreath = 0;
+  private lsNoteClock = 0;
+  private lsWalk = new LimitSetWalk();
+  private lsView: LimitSetView = { yaw: 0, pitch: 0, zoom: 1, re: 0, im: 0, theme: 0 };
+  private bufferSize = new THREE.Vector2(1, 1);
+  private frameMs = 16;
+
   // 18. 3D Mandelbulb interactive state
   private bulbYaw = 0.55;
   private bulbPitch = 0.28;
@@ -505,7 +525,7 @@ export class MathScene {
       this.isUserDragging = false;
     });
 
-    // Build all 22 mathematical worlds
+    // Build all 23 mathematical worlds
     this.buildStarfield();
     this.buildZetaScene();
     this.buildEulerScene();
@@ -529,6 +549,7 @@ export class MathScene {
     this.buildMandelbulbScene();
     this.buildTesseractScene();
     this.buildDomainScene();
+    this.limitSet = new LimitSetRenderer();
     this.buildRipplePool();
 
     this.tbChaosGroup.visible = false;
@@ -554,17 +575,17 @@ export class MathScene {
     );
     preloadHudMathFonts();
 
-    // Postprocessing Pipeline: Render -> Long-Exposure Afterimage -> HDR UnrealBloom -> Exact sRGB Copy
+    // Postprocessing Pipeline: Render (MSAA) -> Long-Exposure Afterimage -> HDR UnrealBloom -> Highlight Roll-off + Dither
     this.composer = new EffectComposer(this.renderer);
     this.renderPass = new RenderPass(this.scene, this.camera);
     this.afterimagePass = new AfterimagePass(0.0);
     this.afterimagePass.enabled = initialParams.longExposure > 0.02;
     this.bloomPass = new UnrealBloomPass(new THREE.Vector2(1, 1), initialParams.bloomStrength, 0.55, 0.25);
-    const copyPass = new ShaderPass(CopyShader);
+    this.gradePass = new ShaderPass(GRADE_SHADER);
     this.composer.addPass(this.renderPass);
     this.composer.addPass(this.afterimagePass);
     this.composer.addPass(this.bloomPass);
-    this.composer.addPass(copyPass);
+    this.composer.addPass(this.gradePass);
 
     // Bind events (including fractal pan/zoom, Turing brush, Black Hole orbit)
     this.handleResize = this.handleResize.bind(this);
@@ -635,6 +656,11 @@ export class MathScene {
         this.bulbPitch = 0.18;
         this.bulbWheelMult = 1.72;
       }
+      return;
+    }
+    if (this.mode === 'limitset') {
+      this.lsPitch = preset === 'top' ? 1.2 : 0.22;
+      this.lsWheelMult = preset === 'top' ? 1.0 : 2.4;
       return;
     }
     if (preset === 'top') {
@@ -789,6 +815,12 @@ export class MathScene {
         this.clearAfterimageNextFrame = true;
       }
     }
+    if (next.limitTraceRe !== undefined || next.limitTraceIm !== undefined) {
+      [this.params.limitTraceRe, this.params.limitTraceIm] = clampMaskitTrace(
+        this.params.limitTraceRe,
+        this.params.limitTraceIm
+      );
+    }
     if (next.poincareP !== undefined || next.poincareQ !== undefined) {
       const [pp, qq] = clampHyperbolicPQ(this.params.poincareP, this.params.poincareQ);
       this.params.poincareP = pp;
@@ -836,7 +868,10 @@ export class MathScene {
       mode === 'blackhole' ||
       mode === 'mandelbulb' ||
       mode === 'poincare' ||
-      mode === 'domain';
+      mode === 'domain' ||
+      mode === 'limitset';
+    // Lines and points need MSAA; full-screen shaders have no edges for it to smooth
+    this.setComposerSamples(isFullscreenShader ? 0 : COMPOSER_MSAA);
     this.controls.enabled = !isFullscreenShader && !(mode === 'fourier' && this.params.fourierDrawMode);
     this.ripples = [];
 
@@ -858,6 +893,15 @@ export class MathScene {
     this.resetCamera();
   }
 
+  private setComposerSamples(samples: number): void {
+    const { renderTarget1, renderTarget2 } = this.composer;
+    if (renderTarget1.samples === samples) return;
+    for (const rt of [renderTarget1, renderTarget2]) {
+      rt.samples = samples;
+      rt.dispose(); // three.js re-allocates it with the new sample count on next use
+    }
+  }
+
   public resetCamera(): void {
     if (this.mode === 'fractal') {
       this.fractalPanX = this.params.fractalType === 'mandelbrot' ? -0.55 : 0;
@@ -874,6 +918,12 @@ export class MathScene {
       this.bulbYaw = 0.55;
       this.bulbPitch = 0.28;
       this.bulbWheelMult = 1.0;
+      return;
+    }
+    if (this.mode === 'limitset') {
+      this.lsYaw = 0.5;
+      this.lsPitch = 0.35;
+      this.lsWheelMult = 1.0;
       return;
     }
     if (this.mode === 'poincare') {
@@ -4036,7 +4086,8 @@ export class MathScene {
       : mandelbulbPower;
     const totalZoom = Math.max(0.45, Math.min(3.5, mandelbulbZoom * this.bulbWheelMult));
 
-    this.mandelbulbMat.uniforms.uResolution.value.set(this.width, this.height);
+    // gl_FragCoord counts device pixels, so the resolution must too
+    this.renderer.getDrawingBufferSize(this.mandelbulbMat.uniforms.uResolution.value);
     this.mandelbulbMat.uniforms.uTime.value = this.elapsed;
     this.mandelbulbMat.uniforms.uYaw.value = this.bulbYaw;
     this.mandelbulbMat.uniforms.uPitch.value = this.bulbPitch;
@@ -4156,7 +4207,7 @@ export class MathScene {
       py = domainPoleX * Math.sin(a * 0.35) + domainPoleY * Math.cos(a * 0.35);
     }
 
-    this.domainMat.uniforms.uResolution.value.set(this.width, this.height);
+    this.renderer.getDrawingBufferSize(this.domainMat.uniforms.uResolution.value);
     if (!paused) this.domainMat.uniforms.uTime.value += dt * speed;
     this.domainMat.uniforms.uPreset.value = pIdx;
     this.domainMat.uniforms.uPole.value.set(px, py);
@@ -4176,6 +4227,50 @@ export class MathScene {
         : `Complex Domain Coloring · Pole p₀ = ${px.toFixed(2)} ${py >= 0 ? '+' : '−'} ${Math.abs(py).toFixed(2)}i`,
       formula: eqLabels[pIdx],
     };
+  }
+
+  // --- 23. LIMIT SET OF A KLEINIAN GROUP (INDRA'S PEARLS) ---
+  private stepLimitSet(dt: number): { status: string; formula: string } {
+    const { paused, speed, limitZoom, limitAutoMorph, limitAutoOrbit, theme } = this.params;
+    if (!paused) {
+      if (limitAutoOrbit && !this.lsDragActive) this.lsYaw += dt * 0.12 * speed;
+      if (limitAutoMorph) this.lsBreath += (dt * speed) / LIMIT_BREATH_SECONDS;
+    }
+    const [re, im] = limitAutoMorph
+      ? limitSetBreath(this.lsBreath)
+      : clampMaskitTrace(this.params.limitTraceRe, this.params.limitTraceIm);
+
+    const v = this.lsView;
+    v.yaw = this.lsYaw;
+    v.pitch = this.lsPitch;
+    v.zoom = Math.max(0.6, Math.min(12, limitZoom * this.lsWheelMult));
+    v.re = re;
+    v.im = im;
+    v.theme = THEME_INDEX[theme] ?? 0;
+    this.renderer.getDrawingBufferSize(this.bufferSize);
+    this.limitSet.pulse = this.micPulse;
+    this.limitSet.update(this.renderer, this.bufferSize, v, this.frameMs);
+
+    // A random walk through the group itself is the melody: height sets pitch, position sets pan
+    this.audio.modulate(0.22 + (2 - re) * 0.5 + im * 1.2 + this.micPulse * 0.3, 0.72);
+    if (!paused) {
+      this.lsNoteClock += dt * speed;
+      if (this.lsNoteClock > 0.62) {
+        this.lsNoteClock = 0;
+        const w = this.lsWalk.step(re, im);
+        const pitch = 0.16 + 0.7 * Math.max(0, Math.min(1, w.y / re));
+        this.audio.triggerNote(pitch, 0.42, Math.max(-0.8, Math.min(0.8, w.x * 0.4)));
+      }
+    }
+
+    const ko = this.lang === 'ko';
+    const n = this.limitSet.exposures;
+    const total = LimitSetRenderer.EXPOSURES;
+    const trace = `${re.toFixed(3)}${im >= 0.0005 ? ` + ${im.toFixed(3)}i` : ''}`;
+    let status = ko ? `극한집합 · t = ${trace}` : `Limit Set · t = ${trace}`;
+    if (n >= total) status = ko ? '현상 완료 · 빛 96겹' : `Developed · ${total} exposures`;
+    else if (n > 1) status = ko ? `현상 중 ${n}/${total}` : `Developing ${n}/${total}`;
+    return { status, formula: `t_a = ${trace}  |  tr[a,b] = −2  |  g = …${this.lsWalk.word || 'a'}` };
   }
 
   private drawFourierFreehandStroke(): void {
@@ -4294,6 +4389,10 @@ export class MathScene {
       this.bulbDragActive = true;
       this.bulbLastPtrX = e.clientX;
       this.bulbLastPtrY = e.clientY;
+    } else if (this.mode === 'limitset') {
+      this.lsDragActive = true;
+      this.lsLastPtrX = e.clientX;
+      this.lsLastPtrY = e.clientY;
     } else if (this.mode === 'poincare') {
       this.pcDragActive = true;
       this.pcLastPtrX = e.clientX;
@@ -4340,6 +4439,12 @@ export class MathScene {
       this.bulbLastPtrY = e.clientY;
       this.bulbYaw -= dx * 0.0065;
       this.bulbPitch = Math.max(-1.35, Math.min(1.35, this.bulbPitch + dy * 0.0065));
+    } else if (this.mode === 'limitset' && this.lsDragActive) {
+      const k = 0.0058 / Math.max(1, Math.sqrt(this.lsView.zoom));
+      this.lsYaw -= (e.clientX - this.lsLastPtrX) * k;
+      this.lsPitch = Math.max(-1.35, Math.min(1.35, this.lsPitch + (e.clientY - this.lsLastPtrY) * k));
+      this.lsLastPtrX = e.clientX;
+      this.lsLastPtrY = e.clientY;
     } else if (this.mode === 'poincare' && this.pcDragActive) {
       // Drag = hyperbolic translation: a' = a − δ(1 − |a|²)  (first-order Möbius composition)
       const dx = e.clientX - this.pcLastPtrX;
@@ -4382,6 +4487,7 @@ export class MathScene {
     this.turingBrushActive = false;
     this.bhDragActive = false;
     this.bulbDragActive = false;
+    this.lsDragActive = false;
     this.pcDragActive = false;
     this.domainDragActive = false;
   }
@@ -4395,6 +4501,10 @@ export class MathScene {
       e.preventDefault();
       const factor = Math.exp(-e.deltaY * 0.0011);
       this.bulbWheelMult = Math.max(0.45, Math.min(2.8, this.bulbWheelMult * factor));
+    } else if (this.mode === 'limitset') {
+      e.preventDefault();
+      const factor = Math.exp(-e.deltaY * 0.0011);
+      this.lsWheelMult = Math.max(0.5, Math.min(12, this.lsWheelMult * factor));
     }
   }
 
@@ -4408,6 +4518,7 @@ export class MathScene {
     if (this.mode === 'mandelbulb') return { activeScene: this.mandelbulbScene, activeCam: this.orthoCamera };
     if (this.mode === 'poincare') return { activeScene: this.poincareScene, activeCam: this.orthoCamera };
     if (this.mode === 'domain') return { activeScene: this.domainScene, activeCam: this.orthoCamera };
+    if (this.mode === 'limitset') return { activeScene: this.limitSet.scene, activeCam: this.orthoCamera };
     return { activeScene: this.scene, activeCam: this.camera };
   }
 
@@ -4497,6 +4608,18 @@ export class MathScene {
       this.domainMat.uniforms.uPreset.value = prevP === 1 ? 3 : 1;
       this.renderer.render(activeScene, activeCam);
       this.domainMat.uniforms.uPreset.value = prevP;
+    } else if (this.mode === 'limitset') {
+      // Elliptic crown on the left, loxodromic spirals on the right (or the reverse)
+      const spiral = this.lsView.im > 0.02;
+      this.limitSet.renderSide(this.renderer, {
+        ...this.lsView,
+        re: spiral ? Math.sqrt(3) : 1.93,
+        im: spiral ? 0 : 0.08,
+        theme: altThemeIdx,
+      });
+      this.limitSet.showSide(true);
+      this.renderer.render(activeScene, activeCam);
+      this.limitSet.showSide(false);
     } else {
       // Complementary theme side-by-side for any other 3D/FBO world!
       for (const mat of ACTIVE_PARTICLE_MATS) {
@@ -4524,22 +4647,20 @@ export class MathScene {
     const effectiveBloom = this.params.bloomStrength + this.micPulse * 0.42;
     const useLongExposure = this.params.longExposure > 0.02;
 
-    if (effectiveBloom > 0.02 || useLongExposure) {
-      this.renderPass.scene = activeScene;
-      this.renderPass.camera = activeCam;
-      if (useLongExposure) {
-        this.afterimagePass.enabled = true;
-        this.afterimagePass.uniforms['damp'].value = this.clearAfterimageNextFrame ? 0.0 : this.params.longExposure;
-        this.clearAfterimageNextFrame = false;
-      } else {
-        this.afterimagePass.enabled = false;
-      }
-      this.bloomPass.enabled = effectiveBloom > 0.02;
-      this.bloomPass.strength = Math.min(1.8, effectiveBloom);
-      this.composer.render();
-    } else {
-      this.renderer.render(activeScene, activeCam);
+    this.renderPass.scene = activeScene;
+    this.renderPass.camera = activeCam;
+    this.afterimagePass.enabled = useLongExposure;
+    if (useLongExposure) {
+      this.afterimagePass.uniforms['damp'].value = this.clearAfterimageNextFrame ? 0.0 : this.params.longExposure;
+      this.clearAfterimageNextFrame = false;
     }
+    this.bloomPass.enabled = effectiveBloom > 0.02;
+    // The pearls are a lit photograph, not neon lines: only true highlights should bloom
+    const lit = this.mode === 'limitset';
+    this.bloomPass.threshold = lit ? 0.8 : 0.25;
+    this.bloomPass.strength = Math.min(1.8, effectiveBloom) * (lit ? 0.6 : 1);
+    this.gradePass.uniforms['uSeed'].value = (this.elapsed * 137.3) % 97;
+    this.composer.render();
   }
 
   // =========================================================================
@@ -4549,7 +4670,8 @@ export class MathScene {
     if (this.disposed) return;
     this.rafId = requestAnimationFrame(this.loop);
 
-    const rawDt = Math.min(0.05, (now - this.lastFrame) / 1000);
+    this.frameMs = now - this.lastFrame;
+    const rawDt = Math.min(0.05, this.frameMs / 1000);
     this.lastFrame = now;
     // Shift Bullet-Time smoothly dilates time to 0.18x!
     const dt = rawDt * (this.params.bulletTime ? 0.18 : 1.0);
@@ -4584,6 +4706,8 @@ export class MathScene {
       readout = this.stepMandelbulb(dt);
     } else if (this.mode === 'domain') {
       readout = this.stepDomain(dt);
+    } else if (this.mode === 'limitset') {
+      readout = this.stepLimitSet(dt);
     } else {
       this.controls.update();
       if (this.mode === 'zeta') readout = this.stepZeta(dt);
@@ -4679,6 +4803,7 @@ export class MathScene {
     disposeScene(this.turingDisplayScene);
     disposeScene(this.mandelbulbScene);
     disposeScene(this.domainScene);
+    this.limitSet?.dispose();
     this.turingRT_A?.dispose();
     this.turingRT_B?.dispose();
     this.composer?.dispose();

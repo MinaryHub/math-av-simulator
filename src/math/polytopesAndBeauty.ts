@@ -279,6 +279,10 @@ export const FORMULA_TERM_HINTS: Partial<Record<FormulaMode, TermHint[]>> = {
   domain: [
     { symbol: 'p₀', controlId: 'slider-domain-px', en: 'Mobile complex pole — drag canvas to sculpt rainbow conformal vortices', ko: '이동 가능한 복소 극점 — 캔버스를 드래그해 무지개 소용돌이 조형' },
   ],
+  limitset: [
+    { symbol: 'Re t_a', controlId: 'slider-limit-re', en: '2cos(π/n) closes the pearls into rings of n: φ gives 5, √3 gives 6; at 2 the ends meet only in the limit', ko: '2cos(π/n)일 때 진주가 n개씩 고리로 닫힘 — φ는 5, √3은 6, 2에서는 극한에서만 만남' },
+    { symbol: 'Im t_a', controlId: 'slider-limit-im', en: 'Adds a twist to a(z): rings open and chains of pearls curl into spirals', ko: 'a(z)에 비틀림을 더함 — 고리가 풀리고 진주 사슬이 나선으로 말림' },
+  ],
 };
 
 // =========================================================================
@@ -333,6 +337,12 @@ export const SPLIT_COMPARE_SPECS: Partial<Record<FormulaMode, SplitCompareSpec>>
     rightEn: 'B · Essential e^(1/z)',
     leftKo: 'A · 영점과 극점',
     rightKo: 'B · 본질적 특이점 e^(1/z)',
+  },
+  limitset: {
+    leftEn: 'A · Current trace',
+    rightEn: 'B · Crown ↔ Spiral',
+    leftKo: 'A · 현재 대각합 t',
+    rightKo: 'B · 왕관 ↔ 나선',
   },
   lorenz: {
     leftEn: 'A · Cyber Neon',

@@ -20,7 +20,8 @@ export type FormulaMode =
   | 'custom'
   | 'mandelbulb'
   | 'tesseract'
-  | 'domain';
+  | 'domain'
+  | 'limitset';
 
 export type MusicalScale = 'lydian' | 'pentatonic';
 export type SynthTimbre = 'piano' | 'harp' | 'pad';
@@ -165,6 +166,12 @@ export interface SimulatorParams {
   domainPoleX: number;
   domainPoleY: number;
   domainAutoOrbit: boolean;
+  // 23. Limit Set of a Kleinian Group (Indra's Pearls)
+  limitTraceRe: number;
+  limitTraceIm: number;
+  limitZoom: number;
+  limitAutoMorph: boolean;
+  limitAutoOrbit: boolean;
 }
 
 export interface TelemetrySnapshot {

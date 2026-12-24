@@ -877,3 +877,45 @@ export const DOMAIN_COLORING_FRAG = /* glsl */ `
   }
 `;
 
+// =========================================================================
+// FINAL GRADE · last pass of every world
+// Bloom is additive, so highlights used to clip one channel at a time and
+// shift hue. Values above the knee now roll off smoothly, drifting toward
+// white like film. Triangular noise of one 8-bit step then hides the banding
+// that dark gradients show on real displays.
+// =========================================================================
+export const GRADE_SHADER = {
+  name: 'GradeShader',
+  uniforms: {
+    tDiffuse: { value: null },
+    uSeed: { value: 0 },
+  },
+  vertexShader: FULLSCREEN_VERT,
+  fragmentShader: /* glsl */ `
+    precision highp float;
+    varying vec2 vUv;
+    uniform sampler2D tDiffuse;
+    uniform float uSeed;
+
+    float hash(vec2 p) {
+      vec3 q = fract(vec3(p.xyx) * 0.1031);
+      q += dot(q, q.yzx + 33.33);
+      return fract((q.x + q.y) * q.z);
+    }
+
+    void main() {
+      vec3 c = max(texture2D(tDiffuse, vUv).rgb, 0.0);
+
+      const float KNEE = 0.85;
+      float peak = max(c.r, max(c.g, c.b));
+      if (peak > KNEE) {
+        float rolled = 1.0 - (1.0 - KNEE) * exp((KNEE - peak) / (1.0 - KNEE));
+        c = mix(c * (rolled / peak), vec3(rolled), 0.8 * smoothstep(1.05, 3.0, peak));
+      }
+
+      vec2 px = gl_FragCoord.xy + uSeed;
+      c += (hash(px) + hash(px + 61.7) - 1.0) / 255.0;
+      gl_FragColor = vec4(c, 1.0);
+    }
+  `,
+};

@@ -1,3 +1,4 @@
+import type { LimitSetPresetId } from '../math/kleinian';
 import type {
   CameraAnglePreset,
   ColorTheme,
@@ -204,6 +205,13 @@ export interface UIStrings {
   domainPoleRe: string;
   domainPoleIm: string;
   domainPresets: Record<DomainPreset, string>;
+  // 23. Kleinian Limit Set
+  limitTraceRe: string;
+  limitTraceIm: string;
+  limitZoom: string;
+  limitAutoMorph: string;
+  limitDevelopHint: string;
+  limitPresets: Record<LimitSetPresetId, string>;
   // Formula Card
   formulaCardAria: string;
   collapse: string;
@@ -345,6 +353,12 @@ export const FORMULA_I18N: Record<Language, Record<FormulaMode, FormulaText>> = 
       meaning:
         'Every point z in the complex plane is painted by the phase angle arg f(z) and contoured by log|f(z)|. Watch rainbow petals and logarithmic spirals bloom around zeros and poles—drag directly on the canvas to sculpt the field.',
     },
+    limitset: {
+      tabLabel: 'Limit Set',
+      title: 'Limit Set · Indra’s Pearls',
+      meaning:
+        'Two Möbius maps, composed forever. Every pearl is the exact Möbius image of every other, and the gold dust between them is the limit set: the points where infinitely many pearls accumulate. Pause, and light gathers exposure by exposure until the image develops.',
+    },
   },
   ko: {
     zeta: {
@@ -478,6 +492,12 @@ export const FORMULA_I18N: Record<Language, Record<FormulaMode, FormulaText>> = 
       title: 'Complex Analysis · Conformal Domain Coloring',
       meaning:
         '복소평면의 모든 점 z를 함수값 f(z)의 편각(색상)과 로그 크기(등고선)로 채색합니다. 영점과 극점 주변에서 무지개 꽃잎과 등각 소용돌이가 피어나며, 화면을 드래그해 극점을 직접 움직일 수 있습니다.',
+    },
+    limitset: {
+      tabLabel: '극한집합',
+      title: '극한집합 · 인드라의 진주',
+      meaning:
+        '두 개의 뫼비우스 변환을 끝없이 합성합니다. 모든 진주는 서로를 뫼비우스 변환한 정확한 상이고, 그 사이의 금빛 가루가 무한히 많은 진주가 모여드는 자리, 곧 극한집합입니다. 일시정지하면 빛이 한 겹씩 쌓이며 사진처럼 현상됩니다.',
     },
   },
 };
@@ -646,6 +666,12 @@ export const UI_I18N: Record<Language, UIStrings> = {
     bulbZoom: 'Camera Zoom',
     bulbAutoMorph: 'Smoothly morph power n',
     bulbPresetLabels: ['n=8 Cathedral', 'n=5 Coral', 'n=11 Lotus', 'n=3 Spire'],
+    limitTraceRe: 'Trace Re(t)',
+    limitTraceIm: 'Twist Im(t)',
+    limitZoom: 'Lens Zoom',
+    limitAutoMorph: 'Breathe through trace space',
+    limitDevelopHint: 'Pause to develop: 96 exposures of light',
+    limitPresets: { golden: 'φ · Golden', crown: '√3 · Crown', apollonian: '2 · At the limit', spiral: 'Spiral' },
     poincareP: 'Polygon Sides (p)',
     poincareQ: 'Vertex Degree (q)',
     poincareAutoDrift: 'Gentle hyperbolic drift',
@@ -833,6 +859,12 @@ export const UI_I18N: Record<Language, UIStrings> = {
     bulbZoom: '카메라 줌',
     bulbAutoMorph: '차수 n 부드럽게 변형',
     bulbPresetLabels: ['n=8 대성당', 'n=5 산호', 'n=11 연꽃', 'n=3 첨탑'],
+    limitTraceRe: '대각합 Re(t)',
+    limitTraceIm: '비틀림 Im(t)',
+    limitZoom: '렌즈 줌',
+    limitAutoMorph: '매개변수 공간 자동 순환',
+    limitDevelopHint: '일시정지하면 빛 96겹으로 현상',
+    limitPresets: { golden: 'φ · 황금비', crown: '√3 · 왕관', apollonian: '2 · 극한', spiral: '나선' },
     poincareP: '다각형 변 수 (p)',
     poincareQ: '꼭짓점 차수 (q)',
     poincareAutoDrift: '부드러운 쌍곡 유영',
